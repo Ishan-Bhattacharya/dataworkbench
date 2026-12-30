@@ -12,3 +12,4 @@ target/
 graphify-out/
 dist/
 src-tauri/gen/
+/doc/
