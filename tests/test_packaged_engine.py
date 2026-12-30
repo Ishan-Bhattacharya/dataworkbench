@@ -160,6 +160,7 @@ def running(folder: Path) -> Generator[Running]:
         process.stdout.close()
         if process.is_running():
             process.kill()
+        _ = process.wait(10)
 
 
 def example(folder: Path) -> Path:

@@ -12,7 +12,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from dataworkbench.__main__ import ACCESS_VARIABLE, main
+from dataworkbench.__main__ import ACCESS_VARIABLE, main, private_input
 from dataworkbench.api import create_app
 from dataworkbench.contracts import OperationResult
 from tests.engine import JOBS, Engine
@@ -131,6 +131,20 @@ def test_the_engine_listens_only_on_loopback(
     monkeypatch.setattr(uvicorn.Server, "run", record)
     main(["--workspace", str(tmp_path / "workspace"), "--port", "0"])
     assert hosts == ["127.0.0.1"]
+
+
+def test_only_the_engine_holds_the_pipe_from_its_parent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Workers inherit an empty input, or SciPy cannot load in them on Windows."""
+    reader, writer = os.pipe()
+    with os.fdopen(reader) as stdin, os.fdopen(writer, "w") as parent:
+        monkeypatch.setattr(sys, "stdin", stdin)
+        with private_input() as pipe:
+            _ = parent.write("still connected")
+            parent.close()
+            assert stdin.read() == ""
+            assert pipe.read() == b"still connected"
 
 
 def test_a_managed_engine_reports_its_port_and_stops_with_its_parent(

@@ -7,6 +7,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 from threading import Thread
+from typing import BinaryIO
 
 import uvicorn
 from fastapi import FastAPI
@@ -40,21 +41,35 @@ def parse(argv: Sequence[str]) -> Arguments:
     return parser.parse_args(argv, namespace=Arguments())
 
 
-def stop_with_parent(server: uvicorn.Server, jobs: Jobs) -> None:
+def private_input() -> BinaryIO:
+    """Move standard input to a new handle, leaving an empty one for workers.
+
+    On Windows, SciPy cannot load in a process whose standard input is being read.
+    """
+    standard = sys.stdin.fileno()
+    pipe = os.fdopen(os.dup(standard), "rb")
+    with Path(os.devnull).open("rb") as empty:
+        _ = os.dup2(empty.fileno(), standard)
+    return pipe
+
+
+def stop_with_parent(pipe: BinaryIO, server: uvicorn.Server, jobs: Jobs) -> None:
     """Stop the server once the process that started it closes the pipe or dies."""
-    _ = sys.stdin.read()
+    with pipe:
+        _ = pipe.read()
     jobs.close()
     server.should_exit = True
 
 
-def serve(app: FastAPI, jobs: Jobs, port: int, *, managed: bool) -> None:
+def serve(app: FastAPI, jobs: Jobs, port: int, parent: BinaryIO | None) -> None:
     """Listen on the loopback interface until told to stop."""
     with socket.create_server(("127.0.0.1", port)) as listener:
-        server = uvicorn.Server(uvicorn.Config(app, access_log=not managed))
-        if managed:
+        server = uvicorn.Server(uvicorn.Config(app, access_log=parent is None))
+        if parent is not None:
             _ = sys.stdout.write(f"{listener.getsockname()[1]}\n")
             _ = sys.stdout.flush()
-            Thread(target=stop_with_parent, args=(server, jobs), daemon=True).start()
+            watched = (parent, server, jobs)
+            Thread(target=stop_with_parent, args=watched, daemon=True).start()
         server.run(sockets=[listener])
 
 
@@ -64,13 +79,16 @@ def main(argv: Sequence[str]) -> None:
     token = os.environ.get(ACCESS_VARIABLE, "")
     if not token:
         sys.exit(f"Set {ACCESS_VARIABLE} before starting the engine.")
+    parent: BinaryIO | None = None
+    if arguments.managed:
+        parent = private_input()
     storage = Storage(arguments.workspace)
     metadata = MetadataStore(storage.metadata_path)
     jobs = Jobs()
     try:
         jobs.warm()
         app = create_app(storage, metadata, jobs, token)
-        serve(app, jobs, arguments.port, managed=arguments.managed)
+        serve(app, jobs, arguments.port, parent)
     finally:
         jobs.close()
         metadata.close()
