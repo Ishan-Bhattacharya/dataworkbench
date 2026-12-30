@@ -2,9 +2,19 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Status: local engine started
+## Status: engine and first screen
 
-`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves filtered, sorted pages of rows and column profiles. Cleaning operations change a dataset through preview, commit and undo. There is no desktop shell, frontend, worker pool or AI code yet.
+`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves filtered, sorted pages of rows and column profiles. Cleaning operations change a dataset through preview, commit and undo. `src-tauri/` is the Rust shell and `src/` the React interface: import, grid, filter, sort, column profile, and cleaning with undo. There are no charts, pipelines, installers, worker pool or AI code yet.
+
+```bash
+pnpm app
+```
+
+```bash
+pnpm test
+```
+
+`pnpm app` opens the desktop window. `pnpm test` runs the interface tests; `cargo test` runs the shell tests against the real engine.
 
 ```bash
 DATAWORKBENCH_TOKEN=choose-a-token uv run python -m dataworkbench --workspace ./workspace
@@ -18,13 +28,17 @@ uv run pytest
 uv run pytest tests/test_read_page.py --no-cov
 ```
 
-The first starts the engine on `127.0.0.1:8765`. The second runs every test and fails under 90% coverage. The third runs one file.
+These start the engine alone on `127.0.0.1:8765`, run every Python test (failing under 90% coverage) and run one file.
 
 Page reads order row IDs first and then fetch only the visible rows (`view.py`, `operations/read_page.py`); sorting whole rows takes over a second per page at 1M rows. Refer to columns with `cs.by_name`, not `pl.col`, which treats names such as `*` as patterns.
 
 Operations that change data are defined with `modification()` (`changes.py`) from a function that returns a `Change`; it supplies preview, commit and discard. The Interconnect refuses a commit, undo or redo whose source is not `gui`. A conversion or fill must never round or drop a value without an error or a warning.
 
 To add an operation, create a module in `dataworkbench/operations/` with a parameter model, a handler and an `OperationDefinition`, and list it in `operations/__init__.py`. To change a metadata table, edit `tables.py` and add a revision in `migrations/versions/`; a test fails if they differ.
+
+The WebView has one Tauri command, `submit` (`src-tauri/src/main.rs`). The shell adds the token, workspace and `source: "gui"`, so the page never sees the token and cannot claim another source. The shell starts the engine from this source tree's `.venv` with `--managed`: the engine prints its port and stops when its standard input closes.
+
+In `src/`, call the engine only through `run()` (`engine/client.ts`) and the hooks in `engine/queries.ts`; `workspace/store.ts` holds what is selected. Rows load in blocks of 200 as they scroll into view. Never round a whole number on screen (`format.ts`). React stays on 18 because Glide Data Grid does not support 19. Theme colours must not reuse Tailwind size names such as `base`.
 
 After every file edit, `uv run ruff check . && uv run mypy .` must pass. `.claude/settings.json` runs it for edit tools; run it yourself after editing through the shell.
 
@@ -36,7 +50,7 @@ pnpm install
 scripts/check.sh
 ```
 
-`scripts/check.sh` must pass before any change is done. It needs Node 24 (`nvm use` reads `.nvmrc`), `pnpm` 10 on PATH (`npm install -g pnpm@10.34.10`) and, once `Cargo.toml` exists, a Rust toolchain.
+`scripts/check.sh` must pass before any change is done. It needs Node 24 (`nvm use` reads `.nvmrc`), `pnpm` 10 on PATH (`npm install -g pnpm@10.34.10`) and a Rust toolchain with the Tauri system libraries (see `README.md`).
 
 Rules, all of which apply to new code:
 
@@ -93,7 +107,7 @@ Two main processes, designed as a modular monolith:
 
 Follow the stages in `stack.md`. Core covers import, grid, profiling, cleaning, versioning, basic charts and export. Encoding, temporal features and statistical tests come incrementally after it. The copilot is integrated only once the shared operation contract works reliably.
 
-Planned tooling not yet set up: Prettier, Vitest and Playwright (frontend); rustfmt (Rust).
+Planned tooling not yet set up: Playwright. The native window has no automated test; check changes to it by running `pnpm app`.
 
 ## Known doc conflict
 

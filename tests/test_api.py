@@ -1,11 +1,15 @@
 """The HTTP API requires a token and carries typed requests."""
 
+import os
+import socket
+import sys
 from collections.abc import Generator
 from pathlib import Path
+from threading import Thread
 
+import httpx2
 import pytest
 import uvicorn
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dataworkbench.__main__ import ACCESS_VARIABLE, main
@@ -54,6 +58,7 @@ def test_operations_are_discoverable(client: TestClient) -> None:
     effects = {item["operation_id"]: item["effect"] for item in body}
     assert effects == {
         "dataset.import": "create",
+        "dataset.list": "list",
         "dataset.read_page": "read",
         "dataset.profile_column": "read",
         "clean.fill_blanks": "modify",
@@ -63,7 +68,7 @@ def test_operations_are_discoverable(client: TestClient) -> None:
         "dataset.undo": "restore",
         "dataset.redo": "restore",
     }
-    assert body[1]["parameter_schema"]["properties"]["limit"]["maximum"] == 1000
+    assert body[2]["parameter_schema"]["properties"]["limit"]["maximum"] == 1000
 
 
 def test_a_file_can_be_imported_and_read(
@@ -105,12 +110,40 @@ def test_the_engine_listens_only_on_loopback(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Other machines cannot reach the API."""
-    calls: list[tuple[str, int]] = []
+    hosts: list[str] = []
 
-    def record(_app: FastAPI, host: str, port: int) -> None:
-        calls.append((host, port))
+    def record(_server: uvicorn.Server, sockets: list[socket.socket]) -> None:
+        hosts.extend(item.getsockname()[0] for item in sockets)
 
     monkeypatch.setenv(ACCESS_VARIABLE, "example")
-    monkeypatch.setattr(uvicorn, "run", record)
-    main(["--workspace", str(tmp_path / "workspace"), "--port", "9000"])
-    assert calls == [("127.0.0.1", 9000)]
+    monkeypatch.setattr(uvicorn.Server, "run", record)
+    main(["--workspace", str(tmp_path / "workspace"), "--port", "0"])
+    assert hosts == ["127.0.0.1"]
+
+
+def test_a_managed_engine_reports_its_port_and_stops_with_its_parent(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """Closing standard input is enough, so a crashed desktop leaves nothing."""
+    reader, writer = os.pipe()
+    statuses: list[int] = []
+
+    def use_then_close() -> None:
+        printed = ""
+        while not printed:
+            printed = capsys.readouterr().out
+        address = f"http://127.0.0.1:{int(printed)}/health"
+        statuses.append(httpx2.get(address, headers=HEADERS).status_code)
+        os.close(writer)
+
+    monkeypatch.setenv(ACCESS_VARIABLE, "example")
+    with os.fdopen(reader) as stdin:
+        monkeypatch.setattr(sys, "stdin", stdin)
+        parent = Thread(target=use_then_close)
+        parent.start()
+        main(["--workspace", str(tmp_path / "workspace"), "--port", "0", "--managed"])
+        parent.join()
+    assert statuses == [200]
+    assert list((tmp_path / "workspace" / "staging").iterdir()) == []

@@ -42,7 +42,7 @@ class Outcome:
     """What a handler produced."""
 
     data: dict[str, JsonValue]
-    dataset_id: str
+    dataset_id: str | None
     output_version: int | None = None
     preview_id: str | None = None
     warnings: Sequence[str] = ()

@@ -16,6 +16,7 @@ from dataworkbench.contracts import (
     RequestSource,
 )
 from dataworkbench.metadata import MIGRATIONS, History, MetadataStore
+from dataworkbench.operations.list_datasets import DatasetList
 from dataworkbench.operations.read_page import PageData
 from tests.engine import Engine, error_code, open_engine
 
@@ -237,6 +238,27 @@ def test_versions_survive_a_restart_but_previews_do_not(
     assert error_code(result) is ErrorCode.PREVIEW_NOT_FOUND
     assert move(reopened, "undo", dataset, 2).output_version == 1
     reopened.close()
+
+
+def test_datasets_are_listed_at_their_current_version(
+    engine: Engine, dataset: str
+) -> None:
+    """The list says whether undo and redo would do anything."""
+
+    def listed() -> list[tuple[str, int, bool, bool]]:
+        result = engine.interconnect.submit(engine.request("dataset.list", {}))
+        found = DatasetList.model_validate(result.data).datasets
+        assert [(item.dataset_id, item.row_count) for item in found] == [(dataset, 3)]
+        return [
+            (item.name, item.current_version, item.can_undo, item.can_redo)
+            for item in found
+        ]
+
+    assert listed() == [("a.csv", 1, False, False)]
+    _ = engine.interconnect.submit(preview(engine, dataset))
+    assert listed() == [("a.csv", 2, True, False)]
+    _ = move(engine, "undo", dataset, 2)
+    assert listed() == [("a.csv", 1, False, True)]
 
 
 OLD_ROWS = """

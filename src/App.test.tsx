@@ -1,0 +1,213 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { App } from "./App";
+import { FakeEngine } from "./engine/fake";
+import { createQueryClient } from "./engine/queries";
+import { EMPTY, useWorkspace } from "./workspace/store";
+
+function GridStub(): string {
+  return "grid";
+}
+
+function stubGrid(): object {
+  return { DataGrid: GridStub };
+}
+
+vi.mock("./grid/DataGrid", stubGrid);
+
+let engine = new FakeEngine();
+
+function start(): void {
+  engine = new FakeEngine();
+  engine.install();
+  useWorkspace.setState(EMPTY);
+}
+
+function stop(): void {
+  cleanup();
+  engine.remove();
+}
+
+beforeEach(start);
+afterEach(stop);
+
+function show(): void {
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <App />
+    </QueryClientProvider>,
+  );
+}
+
+async function press(name: string | RegExp): Promise<void> {
+  fireEvent.click(await screen.findByRole("button", { name }));
+}
+
+function type(label: string, value: string): void {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+async function openOrders(): Promise<void> {
+  show();
+  await press(/orders\.csv/);
+  await screen.findByText("grid");
+}
+
+async function importsAndOpens(): Promise<void> {
+  engine.imported = false;
+  show();
+  await screen.findByText("Open a dataset");
+  await press("Import");
+  await screen.findByText("grid");
+  expect(engine.sent("dataset.import")[0]?.parameters).toEqual({
+    path: "/data/orders.csv",
+  });
+}
+test("an imported file opens by itself", importsAndOpens);
+
+async function cancelsPicker(): Promise<void> {
+  engine.picked = null;
+  show();
+  await press("Import");
+  await screen.findByRole("button", { name: "Import" });
+  expect(engine.sent("dataset.import")).toEqual([]);
+}
+test("closing the file picker does nothing", cancelsPicker);
+
+async function reportsFailedImport(): Promise<void> {
+  engine.failures.set("dataset.import", "The file is malformed.");
+  show();
+  await press("Import");
+  expect((await screen.findByRole("alert")).textContent).toBe("The file is malformed.");
+  await press("Dismiss");
+  expect(screen.queryByRole("alert")).toBeNull();
+}
+test("a failed import explains itself", reportsFailedImport);
+
+async function reportsMissingEngine(): Promise<void> {
+  engine.failures.set("dataset.list", "The engine stopped while starting.");
+  show();
+  await screen.findByText("The engine is not running");
+  screen.getByText("The engine stopped while starting.");
+}
+test("an engine that did not start is reported", reportsMissingEngine);
+
+async function profilesColumn(): Promise<void> {
+  await openOrders();
+  screen.getByText("Select a column to see its profile.");
+  useWorkspace.getState().selectColumn("price");
+  const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+  await within(inspector).findByText("412.8571");
+  within(inspector).getByText("1 (12.5%)");
+  within(inspector).getByText("2890");
+  within(inspector).getByTitle("120 to 460: 5 rows");
+}
+test("the inspector profiles the selected column", profilesColumn);
+
+async function sortsAndClears(): Promise<void> {
+  await openOrders();
+  useWorkspace.getState().selectColumn("price");
+  await press("Descending");
+  const descending = [{ column: "price", descending: true }];
+  expect(useWorkspace.getState().sort).toEqual(descending);
+  await press("Descending");
+  expect(useWorkspace.getState().sort).toEqual([]);
+}
+test("pressing the active sort again clears it", sortsAndClears);
+
+async function filtersEverything(): Promise<void> {
+  await openOrders();
+  useWorkspace.getState().selectColumn("price");
+  await press("Filter");
+  type("Condition", "ge");
+  type("Value", "200");
+  await press("Add filter");
+  const filters = [{ column: "price", operator: "ge", value: "200" }];
+  function followed(): void {
+    expect(engine.sent("dataset.read_page").at(-1)?.parameters["filters"]).toEqual(
+      filters,
+    );
+    expect(engine.sent("dataset.profile_column").at(-1)?.parameters).toEqual({
+      column: "price",
+      filters,
+    });
+  }
+  await waitFor(followed);
+  await press("Remove filter: price at least 200");
+  expect(useWorkspace.getState().filters).toEqual([]);
+}
+test("rows and profile follow the filters", filtersEverything);
+
+async function warnsAboutFilteredRows(): Promise<void> {
+  const warning = /not only the filtered rows/;
+  await openOrders();
+  await press("Fill blanks");
+  await screen.findByRole("button", { name: "Preview" });
+  expect(screen.queryByText(warning)).toBeNull();
+  useWorkspace.getState().setFilters([{ column: "price", operator: "is_null" }]);
+  await screen.findByText(warning);
+}
+test("a change made while filtering says it covers every row", warnsAboutFilteredRows);
+
+async function changesAfterPreview(): Promise<void> {
+  await openOrders();
+  await press("Fill blanks");
+  type("Fill with", "median");
+  await press("Preview");
+  await screen.findByText("1 cell will change.");
+  screen.getByText("Careful.");
+  screen.getByText("320");
+  await press("Apply change");
+  function committed(): void {
+    expect(engine.version).toBe(2);
+  }
+  await waitFor(committed);
+  const [preview, commit] = engine.sent("clean.fill_blanks");
+  expect(preview?.parameters).toEqual({ column: "price", method: "median" });
+  expect(commit).toEqual({ ...preview, executionMode: "commit", previewId: "p1" });
+  await screen.findByText("Select a column to see its profile.");
+  await press("Undo");
+  function undone(): void {
+    expect(engine.sent("dataset.undo")[0]?.inputVersion).toBe(2);
+  }
+  await waitFor(undone);
+}
+test("a change is applied exactly as previewed and can be undone", changesAfterPreview);
+
+async function discardsStalePreview(): Promise<void> {
+  await openOrders();
+  await press("Remove duplicates");
+  await press("Preview");
+  await screen.findByRole("button", { name: "Apply change" });
+  type("Keep", "last");
+  expect(screen.queryByRole("button", { name: "Apply change" })).toBeNull();
+  await press("Preview");
+  await screen.findByRole("button", { name: "Apply change" });
+  await press("Cancel");
+  const modes = engine.sent("clean.remove_duplicates").map(modeOf);
+  expect(modes).toEqual(["preview", "discard", "preview", "discard"]);
+}
+function modeOf({ executionMode }: { executionMode: string }): string {
+  return executionMode;
+}
+test("editing or leaving a previewed change discards it", discardsStalePreview);
+
+async function explainsRefusedChange(): Promise<void> {
+  engine.failures.set("clean.change_type", "2 cells cannot become integer.");
+  await openOrders();
+  await press("Change type");
+  type("New type", "integer");
+  await press("Preview");
+  await screen.findByText("2 cells cannot become integer.");
+  expect(screen.queryByRole("button", { name: "Apply change" })).toBeNull();
+}
+test("a refused change cannot be applied", explainsRefusedChange);

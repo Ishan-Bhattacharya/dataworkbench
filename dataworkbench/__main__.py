@@ -2,11 +2,14 @@
 
 import argparse
 import os
+import socket
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from threading import Thread
 
 import uvicorn
+from fastapi import FastAPI
 
 from dataworkbench.api import create_app
 from dataworkbench.metadata import MetadataStore
@@ -20,6 +23,7 @@ class Arguments(argparse.Namespace):
 
     workspace: Path = Path()
     port: int = 0
+    managed: bool = False
 
 
 def parse(argv: Sequence[str]) -> Arguments:
@@ -27,7 +31,29 @@ def parse(argv: Sequence[str]) -> Arguments:
     parser = argparse.ArgumentParser(prog="dataworkbench")
     _ = parser.add_argument("--workspace", type=Path, required=True)
     _ = parser.add_argument("--port", type=int, default=8765)
+    _ = parser.add_argument(
+        "--managed",
+        action="store_true",
+        help="print the port, and stop when standard input closes",
+    )
     return parser.parse_args(argv, namespace=Arguments())
+
+
+def stop_with_parent(server: uvicorn.Server) -> None:
+    """Stop the server once the process that started it closes the pipe or dies."""
+    _ = sys.stdin.read()
+    server.should_exit = True
+
+
+def serve(app: FastAPI, port: int, *, managed: bool) -> None:
+    """Listen on the loopback interface until told to stop."""
+    with socket.create_server(("127.0.0.1", port)) as listener:
+        server = uvicorn.Server(uvicorn.Config(app, access_log=not managed))
+        if managed:
+            _ = sys.stdout.write(f"{listener.getsockname()[1]}\n")
+            _ = sys.stdout.flush()
+            Thread(target=stop_with_parent, args=(server,), daemon=True).start()
+        server.run(sockets=[listener])
 
 
 def main(argv: Sequence[str]) -> None:
@@ -40,7 +66,7 @@ def main(argv: Sequence[str]) -> None:
     metadata = MetadataStore(storage.metadata_path)
     try:
         app = create_app(storage, metadata, token)
-        uvicorn.run(app, host="127.0.0.1", port=arguments.port)
+        serve(app, arguments.port, managed=arguments.managed)
     finally:
         metadata.close()
         storage.close()

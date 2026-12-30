@@ -1,11 +1,7 @@
 """List the versions of a dataset and move between them."""
 
-from dataworkbench.contracts import Contract, EffectType
+from dataworkbench.contracts import EffectType, NoParameters
 from dataworkbench.registry import ExecutionContext, OperationDefinition, Outcome
-
-
-class NoParameters(Contract):
-    """The request's scope says everything."""
 
 
 def history(context: ExecutionContext, _parameters: NoParameters) -> Outcome:

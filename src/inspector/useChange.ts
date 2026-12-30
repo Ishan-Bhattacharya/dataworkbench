@@ -1,0 +1,80 @@
+import { useMutation } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+
+import { run, type Success } from "../engine/client";
+import type { ChangeData, CleaningId, Parameters, Target } from "../engine/contracts";
+import { useRefreshDatasets } from "../engine/queries";
+import { useWorkspace } from "../workspace/store";
+
+interface Previewed {
+  parameters: Parameters;
+  previewId: string;
+}
+
+export interface ChangeControls {
+  preview: (parameters: Parameters) => void;
+  commit: () => void;
+  discard: () => void;
+  result: Success<ChangeData> | undefined;
+  busy: boolean;
+}
+
+function ignore(): void {
+  return undefined;
+}
+
+export function useChange(operationId: CleaningId, target: Target): ChangeControls {
+  const { show } = useWorkspace();
+  const refresh = useRefreshDatasets();
+  const open = useRef<Previewed | null>(null);
+
+  async function compute(parameters: Parameters): Promise<Success<ChangeData>> {
+    const result = await run(operationId, parameters, { target, mode: "preview" });
+    if (result.preview_id !== null) {
+      open.current = { parameters, previewId: result.preview_id };
+    }
+    return result;
+  }
+  async function apply(): Promise<void> {
+    if (open.current === null) {
+      return;
+    }
+    const { parameters, previewId } = open.current;
+    open.current = null;
+    await run(operationId, parameters, { target, mode: "commit", previewId });
+    await refresh();
+    show("profile");
+  }
+  function drop(): void {
+    if (open.current === null) {
+      return;
+    }
+    const { parameters, previewId } = open.current;
+    open.current = null;
+    const dropped = run(operationId, parameters, {
+      target,
+      mode: "discard",
+      previewId,
+    });
+    dropped.catch(ignore);
+  }
+
+  const previewing = useMutation({ mutationFn: compute });
+  const committing = useMutation({ mutationFn: apply, onError: previewing.reset });
+
+  function dropOnLeave(): () => void {
+    return drop;
+  }
+  useEffect(dropOnLeave, []);
+
+  return {
+    preview: previewing.mutate,
+    commit: committing.mutate,
+    discard() {
+      drop();
+      previewing.reset();
+    },
+    result: previewing.data,
+    busy: previewing.isPending || committing.isPending,
+  };
+}

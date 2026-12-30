@@ -10,6 +10,7 @@ class EffectType(StrEnum):
 
     READ = "read"
     CREATE = "create"
+    LIST = "list"
     MODIFY = "modify"
     RESTORE = "restore"
 
@@ -78,6 +79,10 @@ class Contract(BaseModel):
     """Immutable model that rejects unknown fields."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class NoParameters(Contract):
+    """For operations whose scope says everything."""
 
 
 class ColumnInfo(Contract):

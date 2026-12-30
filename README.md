@@ -1,20 +1,32 @@
 # DataWorkbench AI
 
-A local-first desktop IDE for structured data analysis. This is early work: the local engine can import CSV, TSV and Parquet files and read filtered, sorted pages of rows, profile columns and clean data. There is no user interface yet.
+A local-first desktop IDE for structured data analysis. This is early work. The desktop app imports CSV, TSV and Parquet files, shows them in a grid, filters and sorts rows, profiles columns, and fills blanks, removes duplicates or changes types with a preview and undo. Charts, pipelines, the AI copilot and an installer do not exist yet.
 
-## Run the engine
+## Run the app
 
-You need [uv](https://docs.astral.sh/uv/).
+You need [uv](https://docs.astral.sh/uv/), Node 24, pnpm 10, Rust and the [Tauri system libraries](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
 uv sync
 ```
 
 ```bash
+pnpm install
+```
+
+```bash
+pnpm app
+```
+
+The app starts the engine itself and stops it on exit. It only runs from this folder, because it uses the engine in `.venv`. On Linux your datasets and `engine.log` are in `~/.local/share/ai.dataworkbench.desktop`.
+
+## Run the engine alone
+
+```bash
 DATAWORKBENCH_TOKEN=choose-a-token uv run python -m dataworkbench --workspace ./workspace
 ```
 
-The engine listens on `127.0.0.1:8765` only. Every request needs the header `Authorization: Bearer <token>`.
+`dataset.list` returns the imported datasets. The engine listens on `127.0.0.1:8765` only. Every request needs the header `Authorization: Bearer <token>`.
 
 | Route | Purpose |
 |---|---|

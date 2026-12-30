@@ -10,3 +10,5 @@ target/
 .pytest_cache/
 .mypy_cache/
 graphify-out/
+dist/
+src-tauri/gen/

@@ -10,9 +10,18 @@ from uuid import uuid4
 from alembic import command
 from alembic.config import Config
 from pydantic import JsonValue
-from sqlalchemy import Engine, Select, create_engine, event, func, select, update
+from sqlalchemy import (
+    Engine,
+    Select,
+    create_engine,
+    event,
+    exists,
+    func,
+    select,
+    update,
+)
 from sqlalchemy.engine import URL
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from dataworkbench.contracts import (
     ColumnInfo,
@@ -88,6 +97,17 @@ class VersionEntry(Contract):
     source: RequestSource
     parameters: dict[str, JsonValue]
     created_at: datetime
+
+
+class DatasetSummary(Contract):
+    """A dataset at its current version."""
+
+    dataset_id: str
+    name: str
+    current_version: int
+    row_count: int
+    can_undo: bool
+    can_redo: bool
 
 
 class History(Contract):
@@ -288,6 +308,35 @@ class MetadataStore:
                 )
             move_current(session, dataset_id, number, found)
             return found
+
+    def datasets(self) -> list[DatasetSummary]:
+        """List every dataset, oldest first."""
+        child = aliased(VersionRow)
+        has_child = exists().where(
+            child.dataset_id == DatasetRow.id,
+            child.parent == DatasetRow.current_version,
+        )
+        query = (
+            select(DatasetRow, VersionRow, has_child)
+            .join(
+                VersionRow,
+                (VersionRow.dataset_id == DatasetRow.id)
+                & (VersionRow.number == DatasetRow.current_version),
+            )
+            .order_by(DatasetRow.created_at, DatasetRow.id)
+        )
+        with Session(self._engine) as session:
+            return [
+                DatasetSummary(
+                    dataset_id=dataset.id,
+                    name=dataset.source_name,
+                    current_version=version.number,
+                    row_count=version.row_count,
+                    can_undo=version.parent is not None,
+                    can_redo=redoable,
+                )
+                for dataset, version, redoable in session.execute(query)
+            ]
 
     def history(self, dataset_id: str) -> History:
         """List every version of a dataset with the operation that made it."""

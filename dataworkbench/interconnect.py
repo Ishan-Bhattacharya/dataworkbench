@@ -117,11 +117,12 @@ class Interconnect:
         self, request: OperationRequest, effect: EffectType
     ) -> VersionRecord | None:
         dataset, version = request.dataset_id, request.input_version
-        if effect is EffectType.CREATE and dataset is None and version is None:
+        takes_none = effect in {EffectType.CREATE, EffectType.LIST}
+        if takes_none and dataset is None and version is None:
             return None
-        if effect is EffectType.CREATE or dataset is None or version is None:
+        if takes_none or dataset is None or version is None:
             raise OperationFailedError(
                 ErrorCode.INVALID_SCOPE,
-                "Reads need a dataset and input version; imports take neither.",
+                "This operation needs a dataset and input version, or takes neither.",
             )
         return self._metadata.version(dataset, version)
