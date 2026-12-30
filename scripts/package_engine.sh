@@ -7,4 +7,6 @@ MSYS_NO_PATHCONV=1 PYTHONPATH=. uv run pyinstaller --noconfirm --clean --log-lev
   --collect-submodules dataworkbench \
   --add-data "../../dataworkbench/migrations:dataworkbench/migrations" \
   --collect-all tzdata \
+  --exclude-module mypy --exclude-module hypothesis --exclude-module pytest \
+  --exclude-module _pytest --exclude-module setuptools \
   scripts/engine_entry.py

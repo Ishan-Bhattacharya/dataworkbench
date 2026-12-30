@@ -7,7 +7,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from functools import partial
 from importlib import import_module
-from multiprocessing.connection import Connection
+from multiprocessing.connection import Connection, wait
 from threading import Condition
 from time import monotonic
 from uuid import uuid4
@@ -80,6 +80,12 @@ def attempt[T](work: Work[T], report: Report) -> Done[T] | Refused:
         return Refused(failure.error)
 
 
+def next_work(connection: WorkerEnd) -> Work[object] | None:
+    """Tell the engine that this process is ready, then wait for work."""
+    connection.send(None)
+    return connection.recv()
+
+
 def serve(connection: WorkerEnd) -> None:
     """Run work in a worker process until the engine closes or disappears."""
     _ = signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -89,7 +95,7 @@ def serve(connection: WorkerEnd) -> None:
         connection.send(Progress(step, fraction))
 
     with suppress(EOFError, BrokenPipeError):
-        for work in iter(connection.recv, None):
+        for work in iter(partial(next_work, connection), None):
             connection.send(attempt(work, report))
 
 
@@ -113,10 +119,14 @@ class Worker:
     def run[T](self, work: Work[T], advance: Callable[[Progress], None]) -> T:
         """Send work to the process and wait for its result."""
         try:
+            self._await_message()
+            self._connection.recv()
             self._connection.send(work)
+            self._await_message()
             message: Message[T] = self._connection.recv()
             while isinstance(message, Progress):
                 advance(message)
+                self._await_message()
                 message = self._connection.recv()
         except (EOFError, OSError) as error:
             self._broken = True
@@ -124,6 +134,15 @@ class Worker:
         if isinstance(message, Refused):
             raise OperationFailedError(message.error.code, message.error.message)
         return message.value
+
+    def _await_message(self) -> None:
+        """Wait for a message, or fail if the process ended without one.
+
+        Windows can keep the pipe of a dead process open, so its end is not enough.
+        """
+        _ = wait([self._connection, self._process.sentinel])
+        if not self._connection.poll():
+            raise EOFError
 
     def kill(self) -> None:
         """End the process at once, whatever it is doing."""

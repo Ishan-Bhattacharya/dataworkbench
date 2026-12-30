@@ -1,5 +1,6 @@
 """Importing stores an untouched source and a complete first version."""
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -166,6 +167,16 @@ def test_an_unreadable_file_is_reported(tmp_path: Path) -> None:
     with pytest.raises(OperationFailedError, match="Cannot copy") as failure:
         _ = copy_source(tmp_path, tmp_path / "copy.csv", report)
     assert failure.value.error.code is ErrorCode.FILE_UNREADABLE
+
+
+@pytest.mark.skipif(os.name == "nt", reason="chmod does not block reading there")
+def test_a_locked_file_publishes_nothing(engine: Engine, tmp_path: Path) -> None:
+    """The refusal reaches the caller, and no dataset is made."""
+    source = tmp_path / "locked.csv"
+    _ = source.write_text("a\n1\n")
+    source.chmod(0)
+    assert error_code(engine.load(source)) is ErrorCode.FILE_UNREADABLE
+    assert engine.published() == []
 
 
 def test_a_failed_metadata_write_removes_the_files(

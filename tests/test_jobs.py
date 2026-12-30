@@ -19,7 +19,7 @@ from dataworkbench.contracts import (
     OperationResult,
     RequestSource,
 )
-from dataworkbench.jobs import WAITING, JobInfo, Jobs, Report
+from dataworkbench.jobs import PROCESSES, WAITING, JobInfo, Jobs, Report
 from tests.engine import Engine, error_code, open_engine
 
 PATIENCE = 20
@@ -34,6 +34,11 @@ def wait_for_file(path: Path, report: Report) -> int:
     while not path.exists():
         time.sleep(0.01)
     return os.getpid()
+
+
+def measure(text: str, _report: Report) -> int:
+    """Count characters, so that the work itself can be large."""
+    return len(text)
 
 
 def process_id(_report: Report) -> int:
@@ -164,6 +169,40 @@ def test_cancelling_ends_the_process(
         jobs.cancel(first.job_id)
     jobs.close()
     assert {code_of(future) for future in running} == {ErrorCode.CANCELLED}
+
+
+@pytest.fixture
+def lingering_pipes(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+    """Keep each worker's pipe open here until it starts, as Windows does."""
+    kept: list[int] = []
+    open_pipe = PROCESSES.Pipe
+
+    def pipe() -> object:
+        ends = open_pipe()
+        if os.name == "posix":
+            kept.append(os.dup(ends[1].fileno()))
+        return ends
+
+    monkeypatch.setattr(PROCESSES, "Pipe", pipe)
+    yield
+    for descriptor in kept:
+        os.close(descriptor)
+
+
+@pytest.mark.usefixtures("lingering_pipes")
+@pytest.mark.parametrize("size", [1, 2_000_000])
+def test_cancelling_works_before_the_process_is_ready(
+    jobs: Jobs, threads: ThreadPoolExecutor, size: int
+) -> None:
+    """A worker killed while starting must not leave its request waiting."""
+    work = partial(measure, "a" * size)
+    future = threads.submit(jobs.run, REQUEST, "Early", work)
+    until(partial(queued, jobs, 1, 0))
+    [job] = jobs.listed()
+    assert job.step == "Starting"
+    jobs.cancel(job.job_id)
+    assert code_of(future) is ErrorCode.CANCELLED
+    assert jobs.listed() == []
 
 
 def test_closing_leaves_no_process(

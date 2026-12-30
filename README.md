@@ -14,12 +14,12 @@ No version has been released yet. When one is, its installers will be on the [re
 
 The app is not signed with a paid certificate, so Windows and macOS warn you the first time:
 
-- **Windows:** choose **More info**, then **Run anyway**.
+- **Windows:** choose **More info**, then **Run anyway**. If Smart App Control is on, Windows 11 blocks unsigned apps and offers no exception for a single app, so this installer cannot be used there.
 - **macOS:** try to open the app once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
 
 The installed app works offline. On Windows 10 the installer may need the internet once, to add Microsoft's WebView2.
 
-Your datasets and `engine.log` are in one folder, which uninstalling leaves in place:
+Your datasets and `engine.log` are in one folder. Uninstalling leaves it in place, unless you tick **Delete the application data** in the Windows uninstaller:
 
 | System | Folder |
 |---|---|
@@ -43,7 +43,7 @@ pnpm install
 pnpm app
 ```
 
-The app starts the engine itself and stops it on exit. `pnpm app` uses the engine in `.venv` and the same datasets as the installed app.
+The app starts the engine itself and stops it on exit. `pnpm app` uses the engine in `.venv` and the same datasets as the installed app. After running a newer version from source, an older installed app may no longer open them; update it too.
 
 ## Build an installer
 
@@ -166,4 +166,4 @@ Stopping the engine through its managed mode cancels every job.
 
 ## Develop
 
-See [CLAUDE.md](CLAUDE.md) for the quality gate and [doc/explainer](doc/explainer) for the design.
+See [CLAUDE.md](CLAUDE.md) for the design and the quality gate.

@@ -84,6 +84,7 @@ init_typed = true
 warn_required_dynamic_aliases = true
 
 [tool.pytest.ini_options]
+faulthandler_timeout = 120
 testpaths = ["tests"]
 addopts = ["--strict-config", "--strict-markers", "--cov", "--cov-fail-under=90"]
 filterwarnings = ["error"]

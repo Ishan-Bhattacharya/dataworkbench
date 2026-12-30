@@ -1,10 +1,8 @@
 """Start the engine from its packaged form."""
 
 import multiprocessing
-import sys
-
-from dataworkbench.__main__ import main
+import runpy
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
-    main(sys.argv[1:])
+    _ = runpy.run_module("dataworkbench", run_name="__main__")

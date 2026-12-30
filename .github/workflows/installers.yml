@@ -53,6 +53,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Compare the tag with the version of the app
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version src-tauri/tauri.conf.json)"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -70,11 +73,13 @@ jobs:
       - name: Run every quality gate
         if: matrix.system == 'linux'
         run: scripts/check.sh
-      - name: Run the tests
+      - name: Run the Python tests
         if: matrix.system != 'linux'
-        run: |
-          uv run pytest
-          cargo test --workspace
+        timeout-minutes: 15
+        run: uv run pytest
+      - name: Run the Rust tests
+        if: matrix.system != 'linux'
+        run: cargo test --workspace
 
       - run: scripts/package_app.sh ${{ matrix.bundle }}
 
@@ -135,6 +140,23 @@ jobs:
           $canvas = [System.Drawing.Graphics]::FromImage($picture)
           $canvas.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
           $picture.Save("$PWD\window.png")
+      - name: Upgrade and uninstall on Windows while the app is open
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-Item target/release/bundle/nsis/*-setup.exe).FullName
+          $folder = Split-Path $env:APP
+          $upgrade = Start-Process $setup /S -Wait -PassThru
+          if ($upgrade.ExitCode -ne 0) { throw "The upgrade failed." }
+          if (Get-Process engine -ErrorAction Ignore) { throw "The old engine still runs." }
+          Start-Process $env:APP
+          Start-Sleep 15
+          Get-Process engine | Select-Object Path
+          Start-Process "$folder\uninstall.exe" "/S _?=$folder" -Wait
+          if (Test-Path "$folder\engine") { throw "The uninstaller left the engine." }
+          if (-not (Test-Path "$env:APPDATA\ai.dataworkbench.desktop\workspace")) {
+            throw "The uninstaller removed the datasets."
+          }
       - name: Open the installed app on Mac
         if: matrix.system == 'mac'
         run: |
@@ -162,7 +184,7 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
