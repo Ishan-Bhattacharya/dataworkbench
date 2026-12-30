@@ -2,7 +2,9 @@
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   StrCpy $R9 0
   ${While} $R9 < 60
-  ${AndIf} ${FileExists} "$INSTDIR\engine\engine.exe"
+    ${IfNot} ${FileExists} "$INSTDIR\engine\engine.exe"
+      ${ExitWhile}
+    ${EndIf}
     ClearErrors
     FileOpen $R8 "$INSTDIR\engine\engine.exe" a
     ${IfNot} ${Errors}
