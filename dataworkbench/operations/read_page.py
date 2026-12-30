@@ -10,8 +10,6 @@ from dataworkbench.contracts import (
     ColumnInfo,
     Contract,
     EffectType,
-    ErrorCode,
-    OperationFailedError,
 )
 from dataworkbench.json_values import to_json
 from dataworkbench.registry import ExecutionContext, OperationDefinition, Outcome
@@ -49,20 +47,6 @@ class PageData(Contract):
     rows: list[list[JsonValue]]
 
 
-def select_columns(
-    available: dict[str, ColumnInfo], names: list[str] | None
-) -> list[ColumnInfo]:
-    """Return the requested columns in the requested order."""
-    if names is None:
-        return list(available.values())
-    missing = [name for name in names if name not in available]
-    if missing:
-        raise OperationFailedError(
-            ErrorCode.COLUMN_NOT_FOUND, f"No column named {', '.join(missing)}."
-        )
-    return [available[name] for name in names]
-
-
 def fetch(frame: pl.LazyFrame, row_ids: pl.Series, names: list[str]) -> pl.DataFrame:
     """Load only the given rows, in the given order."""
     wanted = pl.col(ROW_ID).is_in(row_ids.implode())
@@ -73,10 +57,9 @@ def fetch(frame: pl.LazyFrame, row_ids: pl.Series, names: list[str]) -> pl.DataF
 def read_page(context: ExecutionContext, parameters: ReadPageParameters) -> Outcome:
     """Order the matching row identifiers, then load one page of cells."""
     version = context.require_target()
-    available = {column.name: column for column in version.columns}
-    columns = select_columns(available, parameters.columns)
+    columns = version.select(parameters.columns)
     used = [item.column for item in (*parameters.filters, *parameters.sort)]
-    _ = select_columns(available, used)
+    _ = version.select(used)
     names = [column.name for column in columns]
     path = context.storage.version_path(version.dataset_id, version.number)
     source = pl.scan_parquet(path)

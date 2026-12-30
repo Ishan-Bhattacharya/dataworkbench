@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status: local engine started
 
-`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves filtered, sorted pages of rows. There is no desktop shell, frontend, worker pool or AI code yet.
+`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves filtered, sorted pages of rows and column profiles. There is no desktop shell, frontend, worker pool or AI code yet.
 
 ```bash
 DATAWORKBENCH_TOKEN=choose-a-token uv run python -m dataworkbench --workspace ./workspace

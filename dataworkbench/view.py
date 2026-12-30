@@ -234,13 +234,19 @@ def sort_expression(key: SortKey, dtype: pl.DataType) -> pl.Expr:
     return column
 
 
+def matching(frame: pl.LazyFrame, filters: Sequence[Filter]) -> pl.LazyFrame:
+    """Keep the rows that pass every filter."""
+    schema = frame.collect_schema()
+    conditions = [checked_condition(rule, schema[rule.column]) for rule in filters]
+    return frame.filter(*conditions)
+
+
 def visible_row_ids(
     frame: pl.LazyFrame, filters: Sequence[Filter], sort: Sequence[SortKey]
 ) -> pl.Series:
     """Return the identifiers of matching rows in display order."""
     schema = frame.collect_schema()
-    for rule in filters:
-        frame = frame.filter(checked_condition(rule, schema[rule.column]))
+    frame = matching(frame, filters)
     if sort:
         frame = frame.sort(
             *(sort_expression(key, schema[key.column]) for key in sort),

@@ -52,7 +52,11 @@ def test_operations_are_discoverable(client: TestClient) -> None:
     """Each operation publishes its parameter schema."""
     body = client.get("/operations", headers=HEADERS).json()
     effects = {item["operation_id"]: item["effect"] for item in body}
-    assert effects == {"dataset.import": "create", "dataset.read_page": "read"}
+    assert effects == {
+        "dataset.import": "create",
+        "dataset.read_page": "read",
+        "dataset.profile_column": "read",
+    }
     assert body[1]["parameter_schema"]["properties"]["limit"]["maximum"] == 1000
 
 

@@ -1,6 +1,6 @@
 # DataWorkbench AI
 
-A local-first desktop IDE for structured data analysis. This is early work: the local engine can import CSV, TSV and Parquet files and read filtered, sorted pages of rows. There is no user interface yet.
+A local-first desktop IDE for structured data analysis. This is early work: the local engine can import CSV, TSV and Parquet files and read filtered, sorted pages of rows and profile columns. There is no user interface yet.
 
 ## Run the engine
 
@@ -45,6 +45,16 @@ An operation that fails still returns HTTP 200, with `status` set to `failed` an
 - Blank cells match `ne`, but no other comparison.
 - Blank and `NaN` cells sort last in both directions. Ties keep file order.
 - `matching_rows` in the result counts the rows that pass the filters.
+
+### Profile a column
+
+`dataset.profile_column` takes a `column` and the same optional `filters`. It reports:
+
+- For every type: how many cells are filled, blank and `NaN`.
+- Except for lists and structs: distinct values, minimum, maximum and the ten most common values.
+- For numbers: mean, median, sample standard deviation, sum and a 20-bar histogram.
+
+Statistics leave out blank and `NaN` cells. The histogram also leaves out infinity.
 
 ## Develop
 

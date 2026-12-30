@@ -100,6 +100,18 @@ class VersionRecord:
     row_count: int
     columns: Sequence[ColumnInfo]
 
+    def select(self, names: Sequence[str] | None) -> list[ColumnInfo]:
+        """Return the named columns in the given order, or all of them."""
+        if names is None:
+            return list(self.columns)
+        available = {column.name: column for column in self.columns}
+        missing = [name for name in names if name not in available]
+        if missing:
+            raise OperationFailedError(
+                ErrorCode.COLUMN_NOT_FOUND, f"No column named {', '.join(missing)}."
+            )
+        return [available[name] for name in names]
+
 
 @dataclass(frozen=True)
 class SourceRecord:
