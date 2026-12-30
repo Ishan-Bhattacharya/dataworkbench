@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "category": "Productivity",
+    "shortDescription": "Local-first desktop IDE for structured data analysis",
+    "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"],
+    "resources": { "../target/engine/": "engine/" },
+    "windows": { "nsis": { "installMode": "currentUser" } },
+    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "14.0" }
+  }
+}

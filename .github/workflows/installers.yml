@@ -1,0 +1,178 @@
+name: Installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      system:
+        type: choice
+        options: [all, linux, windows, mac]
+        default: all
+  push:
+    tags: ["v*", "try-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  choose:
+    runs-on: ubuntu-24.04
+    outputs:
+      systems: ${{ steps.choose.outputs.systems }}
+    steps:
+      - id: choose
+        env:
+          WANTED: ${{ inputs.system || github.ref_name }}
+        run: |
+          case "$WANTED" in
+            linux | try-linux-*) systems='["linux"]' ;;
+            windows | try-windows-*) systems='["windows"]' ;;
+            mac | try-mac-*) systems='["mac"]' ;;
+            *) systems='["linux", "windows", "mac"]' ;;
+          esac
+          echo "systems=$systems" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: choose
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(needs.choose.outputs.systems) }}
+        include:
+          - system: linux
+            runner: ubuntu-24.04
+            bundle: deb
+          - system: windows
+            runner: windows-2025
+            bundle: nsis
+          - system: mac
+            runner: macos-15
+            bundle: dmg
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - name: Install the system libraries
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev xvfb imagemagick
+      - run: uv sync --frozen
+      - run: pnpm install --frozen-lockfile
+
+      - name: Run every quality gate
+        if: matrix.system == 'linux'
+        run: scripts/check.sh
+      - name: Run the tests
+        if: matrix.system != 'linux'
+        run: |
+          uv run pytest
+          cargo test --workspace
+
+      - run: scripts/package_app.sh ${{ matrix.bundle }}
+
+      - name: Install on Linux
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get install -y ./target/release/bundle/deb/*.deb
+          echo "APP=/usr/bin/dataworkbench-desktop" >> "$GITHUB_ENV"
+          echo "DATAWORKBENCH_ENGINE=/usr/lib/DataWorkbench AI/engine/engine" >> "$GITHUB_ENV"
+      - name: Install on Windows
+        if: matrix.system == 'windows'
+        env:
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          target/release/bundle/nsis/*-setup.exe /S
+          folder="$LOCALAPPDATA\\DataWorkbench AI"
+          ls "$folder"
+          echo "APP=$folder\\dataworkbench-desktop.exe" >> "$GITHUB_ENV"
+          echo "DATAWORKBENCH_ENGINE=$folder\\engine\\engine.exe" >> "$GITHUB_ENV"
+      - name: Install on Mac
+        if: matrix.system == 'mac'
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/installer target/release/bundle/dmg/*.dmg
+          cp -R "/tmp/installer/DataWorkbench AI.app" /Applications/
+          hdiutil detach /tmp/installer
+          codesign --verify --deep --strict "/Applications/DataWorkbench AI.app"
+          contents="/Applications/DataWorkbench AI.app/Contents"
+          echo "APP=$contents/MacOS/dataworkbench-desktop" >> "$GITHUB_ENV"
+          echo "DATAWORKBENCH_ENGINE=$contents/Resources/engine/engine" >> "$GITHUB_ENV"
+
+      - name: Test the installed engine
+        run: uv run pytest tests/test_packaged_engine.py --no-cov
+
+      - name: Open the installed app on Linux
+        if: matrix.system == 'linux'
+        run: |
+          xvfb-run -a bash -c '"$APP" & sleep 20
+            pgrep -af "DataWorkbench AI/engine/engine"
+            import -window root window.png'
+      - name: Open the installed app on Windows
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          Start-Process $env:APP
+          Start-Sleep 25
+          Get-Process engine | Select-Object Path
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $picture = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+          $canvas = [System.Drawing.Graphics]::FromImage($picture)
+          $canvas.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+          $picture.Save("$PWD\window.png")
+      - name: Open the installed app on Mac
+        if: matrix.system == 'mac'
+        run: |
+          open "/Applications/DataWorkbench AI.app"
+          sleep 20
+          pgrep -fl "Resources/engine/engine"
+          screencapture -x window.png
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: window-${{ matrix.system }}
+          path: window.png
+          retention-days: 1
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: installer-${{ matrix.system }}
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/nsis/*-setup.exe
+            target/release/bundle/dmg/*.dmg
+          retention-days: 1
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+      - name: Collect the installers in a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" installers/*

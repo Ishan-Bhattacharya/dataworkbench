@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "app": "tauri dev",
+    "package": "scripts/package_app.sh",
     "tauri": "tauri",
     "test": "vitest run",
     "format": "prettier --check src vite.config.ts index.html",

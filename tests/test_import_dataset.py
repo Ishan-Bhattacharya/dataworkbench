@@ -157,10 +157,9 @@ def test_a_missing_file_is_reported(engine: Engine, tmp_path: Path) -> None:
 
 
 def test_an_unreadable_file_is_reported(engine: Engine, tmp_path: Path) -> None:
-    """The file exists but cannot be opened."""
-    source = tmp_path / "locked.csv"
-    _ = source.write_text("a\n1\n")
-    source.chmod(0)
+    """The path exists but cannot be opened. Every system refuses a folder."""
+    source = tmp_path / "folder.csv"
+    source.mkdir()
     assert error_code(engine.load(source)) is ErrorCode.FILE_UNREADABLE
     assert engine.published() == []
 
