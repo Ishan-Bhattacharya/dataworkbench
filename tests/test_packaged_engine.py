@@ -6,9 +6,11 @@ import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx2
+import polars as pl
 import psutil
 from pydantic import JsonValue
 
@@ -213,3 +215,19 @@ def test_closing_the_pipe_stops_every_process(tmp_path: Path) -> None:
         engine.stop()
         _, alive = psutil.wait_procs(children, timeout=10)
         assert not alive
+
+
+def test_times_keep_their_zone(tmp_path: Path) -> None:
+    """Windows has no time zones of its own, so the engine must bring them."""
+    folder = tmp_path / "data"
+    folder.mkdir()
+    source = folder / "times.parquet"
+    moment = datetime(2026, 7, 1, 12, tzinfo=UTC)
+    zoned = pl.Series("at", [moment]).dt.convert_time_zone("Europe/Berlin")
+    zoned.to_frame().write_parquet(source)
+    with running(folder) as engine:
+        dataset = engine.load(source)
+        assert engine.rows(dataset, 1) == [["2026-07-01T14:00:00+02:00"]]
+        profile = engine.request("dataset.profile_column", {"column": "at"}, dataset, 1)
+        assert engine.send(profile).data is not None
+        engine.stop()

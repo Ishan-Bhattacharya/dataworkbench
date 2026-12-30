@@ -1,8 +1,33 @@
 # DataWorkbench AI
 
-A local-first desktop IDE for structured data analysis. This is early work. The desktop app imports CSV, TSV and Parquet files, shows them in a grid, filters and sorts rows, profiles columns, draws charts, exports data and chart images, and fills blanks, removes duplicates or changes types with a preview and undo. Imports and previews run in the background and can be cancelled. Pipelines, the AI copilot and an installer do not exist yet.
+A local-first desktop IDE for structured data analysis. This is early work. The desktop app imports CSV, TSV and Parquet files, shows them in a grid, filters and sorts rows, profiles columns, draws charts, exports data and chart images, and fills blanks, removes duplicates or changes types with a preview and undo. Imports and previews run in the background and can be cancelled. Pipelines and the AI copilot do not exist yet.
 
-## Run the app
+## Install
+
+No version has been released yet. When one is, its installers will be on the [releases page](https://github.com/Ishan-Bhattacharya/dataworkbench/releases).
+
+| System | File | To install |
+|---|---|---|
+| Ubuntu 24.04 or newer (Intel/AMD) | `.deb` | `sudo apt install ./<file>.deb` |
+| Windows 10 or 11 (Intel/AMD) | `-setup.exe` | Run it. It installs for your account only. |
+| macOS 14 or newer (Apple Silicon) | `.dmg` | Open it and drag the app to Applications. |
+
+The app is not signed with a paid certificate, so Windows and macOS warn you the first time:
+
+- **Windows:** choose **More info**, then **Run anyway**.
+- **macOS:** try to open the app once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
+
+The installed app works offline. On Windows 10 the installer may need the internet once, to add Microsoft's WebView2.
+
+Your datasets and `engine.log` are in one folder, which uninstalling leaves in place:
+
+| System | Folder |
+|---|---|
+| Linux | `~/.local/share/ai.dataworkbench.desktop` |
+| Windows | `%APPDATA%\ai.dataworkbench.desktop` |
+| macOS | `~/Library/Application Support/ai.dataworkbench.desktop` |
+
+## Run the app from source
 
 You need [uv](https://docs.astral.sh/uv/), Node 24, pnpm 10, Rust and the [Tauri system libraries](https://v2.tauri.app/start/prerequisites/).
 
@@ -18,7 +43,15 @@ pnpm install
 pnpm app
 ```
 
-The app starts the engine itself and stops it on exit. It only runs from this folder, because it uses the engine in `.venv`. On Linux your datasets and `engine.log` are in `~/.local/share/ai.dataworkbench.desktop`.
+The app starts the engine itself and stops it on exit. `pnpm app` uses the engine in `.venv` and the same datasets as the installed app.
+
+## Build an installer
+
+```bash
+pnpm package deb
+```
+
+Use `bash scripts/package_app.sh nsis` on Windows and `pnpm package dmg` on a Mac. Each system builds only its own installer, in `target/release/bundle/`. The **Installers** workflow on GitHub builds, installs and tests all three: start it by hand, or push a tag such as `v0.1.0` to also collect the files in a draft release.
 
 ## Run the engine alone
 

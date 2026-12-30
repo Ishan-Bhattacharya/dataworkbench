@@ -12,6 +12,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "scipy>=1.18.1",
     "sqlalchemy>=2.1.10",
+    "tzdata>=2026.6",
     "uvicorn>=0.58.0",
 ]
 

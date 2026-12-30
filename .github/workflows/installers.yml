@@ -30,11 +30,14 @@ jobs:
         env:
           WANTED: ${{ inputs.system || github.ref_name }}
         run: |
+          linux='{"system": "linux", "runner": "ubuntu-24.04", "bundle": "deb"}'
+          windows='{"system": "windows", "runner": "windows-2025", "bundle": "nsis"}'
+          mac='{"system": "mac", "runner": "macos-15", "bundle": "dmg"}'
           case "$WANTED" in
-            linux | try-linux-*) systems='["linux"]' ;;
-            windows | try-windows-*) systems='["windows"]' ;;
-            mac | try-mac-*) systems='["mac"]' ;;
-            *) systems='["linux", "windows", "mac"]' ;;
+            linux | try-linux-*) systems="[$linux]" ;;
+            windows | try-windows-*) systems="[$windows]" ;;
+            mac | try-mac-*) systems="[$mac]" ;;
+            *) systems="[$linux, $windows, $mac]" ;;
           esac
           echo "systems=$systems" >> "$GITHUB_OUTPUT"
 
@@ -43,17 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ${{ fromJSON(needs.choose.outputs.systems) }}
-        include:
-          - system: linux
-            runner: ubuntu-24.04
-            bundle: deb
-          - system: windows
-            runner: windows-2025
-            bundle: nsis
-          - system: mac
-            runner: macos-15
-            bundle: dmg
+        include: ${{ fromJSON(needs.choose.outputs.systems) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
