@@ -9,3 +9,4 @@ target/
 .coverage
 .pytest_cache/
 .mypy_cache/
+graphify-out/
