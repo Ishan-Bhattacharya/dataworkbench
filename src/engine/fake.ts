@@ -4,6 +4,7 @@ import type {
   ChangeData,
   ChartData,
   CorrelationData,
+  Finding,
   JobInfo,
   OperationId,
   Parameters,
@@ -93,6 +94,31 @@ const CORRELATION: CorrelationData = {
   pairs: [{ x: "price", y: "qty", rows: 7, value: 0.8249, reason: null }],
 };
 
+export const FINDING: Finding = {
+  statistic_name: "t",
+  statistic: 7.5,
+  df: [28.4],
+  p_value: 0.00002,
+  estimate: {
+    kind: "difference",
+    value: 42,
+    low: 31,
+    high: 53,
+    distance: null,
+    method: null,
+  },
+  effect: { kind: "cohen_d", value: 0.62, size: "medium" },
+  groups: [
+    { name: 800, rows: 5, mean: 142, median: 140, std: 12 },
+    { name: 120, rows: 2, mean: 100, median: 100, std: 9 },
+  ],
+  pairs: [],
+  checks: [
+    { kind: "shape", passed: false, detail: "800 is lopsided." },
+    { kind: "independence", passed: null, detail: "The data cannot show this." },
+  ],
+};
+
 export const CHART: ChartData = {
   axis: "category",
   matching_rows: 8,
@@ -123,6 +149,7 @@ export class FakeEngine {
   version = 1;
   chart = CHART;
   correlation = CORRELATION;
+  finding = FINDING;
   readonly notes = new Map<OperationId, string[]>();
   imported = true;
   readonly held = new Set<OperationId>();
@@ -248,6 +275,12 @@ export class FakeEngine {
       "chart.list": { charts: [...this.saved] },
       "chart.save": { chart_id: "c1" },
       "dataset.summarise": SUMMARY,
+      "dataset.run_test": {
+        question: call.parameters["question"],
+        matching_rows: 8,
+        used_rows: 7,
+        finding: this.finding,
+      },
       "dataset.correlate": { ...this.correlation, method: call.parameters["method"] },
     };
     if (operationId === "dataset.list") {

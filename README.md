@@ -79,6 +79,19 @@ Statistics leave out blank and `NaN` cells. The histogram also leaves out infini
 
 `dataset.correlate` takes a `method` (`pearson` or `spearman`) and optional `filters`, and runs as a background job. It compares every pair of the first 30 number columns over the rows filled in both. A pair without a `value` has a `reason`: `too_few`, `constant` or `infinite`.
 
+`dataset.run_test` takes a `question` and optional `filters`, and runs as a background job. The `kind` of the question decides its other fields and the tests it allows:
+
+| `kind` | Fields | `test` (default first) |
+|---|---|---|
+| `one_average` | `column`, `value` | `t`, `wilcoxon` |
+| `two_groups` | `column`, `group`, `first`, `second` | `welch`, `student`, `mann_whitney` |
+| `many_groups` | `column`, `group` | `welch_anova`, `kruskal` |
+| `paired` | `first`, `second` | `t`, `wilcoxon` |
+| `two_categories` | `first`, `second` | `chi_square`, `fisher` |
+| `two_numbers` | `x`, `y` | `pearson`, `spearman` |
+
+The `finding` holds the estimate with its 95% interval, the effect size, the statistic, the p-value, the groups and the assumption checks. A question the data cannot answer reliably, such as one about a constant column, fails with `test_refused` and the reason.
+
 ### Charts and selected rows
 
 - `dataset.chart` takes a `chart` (`kind`, `x`, and where they apply `y`, `measure`, `color`) and optional `filters`.

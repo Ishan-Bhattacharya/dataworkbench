@@ -105,6 +105,88 @@ export interface CorrelationData {
   pairs: Pair[];
 }
 
+export type SingleTest = "t" | "wilcoxon";
+export type TwoTest = "welch" | "student" | "mann_whitney";
+export type ManyTest = "welch_anova" | "kruskal";
+export type CategoryTest = "chi_square" | "fisher";
+export type NumberTest = "pearson" | "spearman";
+export type TestName = SingleTest | TwoTest | ManyTest | CategoryTest | NumberTest;
+
+export type Question =
+  | { kind: "one_average"; column: string; value: number; test: SingleTest }
+  | {
+      kind: "two_groups";
+      column: string;
+      group: string;
+      first: Json;
+      second: Json;
+      test: TwoTest;
+    }
+  | { kind: "many_groups"; column: string; group: string; test: ManyTest }
+  | { kind: "paired"; first: string; second: string; test: SingleTest }
+  | { kind: "two_categories"; first: string; second: string; test: CategoryTest }
+  | { kind: "two_numbers"; x: string; y: string; test: NumberTest };
+
+export interface Estimate {
+  kind: "mean" | "difference" | "correlation" | "odds_ratio";
+  value: Json;
+  low: Json;
+  high: Json;
+  distance: Json;
+  method: string | null;
+}
+
+export type EffectKind =
+  "cohen_d" | "rank_biserial" | "omega_squared" | "epsilon_squared" | "cramer_v" | "r";
+
+export interface Effect {
+  kind: EffectKind;
+  value: number;
+  size: "negligible" | "small" | "medium" | "large";
+}
+
+export interface TestGroup {
+  name: Json;
+  rows: number;
+  mean: number | null;
+  median: number | null;
+  std: number | null;
+}
+
+export interface GroupPair {
+  first: Json;
+  second: Json;
+  difference: number | null;
+  low: number | null;
+  high: number | null;
+  p_value: number;
+}
+
+export interface Check {
+  kind: "shape" | "spread" | "expected_counts" | "independence";
+  passed: boolean | null;
+  detail: string;
+}
+
+export interface Finding {
+  statistic_name: string | null;
+  statistic: number | null;
+  df: number[];
+  p_value: number;
+  estimate: Estimate | null;
+  effect: Effect;
+  groups: TestGroup[];
+  pairs: GroupPair[];
+  checks: Check[];
+}
+
+export interface TestData {
+  question: Question;
+  matching_rows: number;
+  used_rows: number;
+  finding: Finding;
+}
+
 export type ChartKind = "bar" | "line" | "scatter" | "histogram";
 export type Measure = "count" | "sum" | "mean" | "median" | "min" | "max";
 
@@ -182,6 +264,7 @@ export interface Results {
   "dataset.profile_column": ProfileData;
   "dataset.summarise": SummaryData;
   "dataset.correlate": CorrelationData;
+  "dataset.run_test": TestData;
   "dataset.chart": ChartData;
   "dataset.chart_rows": ChartRowsData;
   "dataset.export": { row_count: number };

@@ -26,11 +26,15 @@ import type {
   Method,
   OperationId,
   PageData,
+  Parameters,
   ProfileData,
+  Question,
+  Results,
   SavedChart,
   SortKey,
   SummaryData,
   Target,
+  TestData,
 } from "./contracts";
 
 export const BLOCK_ROWS = 200;
@@ -154,19 +158,19 @@ async function stopUntilDone(
   }
 }
 
-async function runWhileWanted<Data>(
-  operationId: OperationId,
-  { datasetId }: Target,
+async function runWhileWanted<Id extends OperationId>(
+  operationId: Id,
+  parameters: Parameters,
+  target: Target,
   signal: AbortSignal,
-  start: () => Promise<Data>,
-): Promise<Data> {
+): Promise<Success<Results[Id]>> {
   await stopping;
   signal.throwIfAborted();
-  const work = start();
+  const work = run(operationId, parameters, { target });
   function stop(): void {
     stopping = Promise.allSettled([
       stopping,
-      stopUntilDone(datasetId, operationId, work),
+      stopUntilDone(target.datasetId, operationId, work),
     ]);
   }
   signal.addEventListener("abort", stop);
@@ -178,10 +182,13 @@ export function useSummary(
   filters: Filter[],
 ): UseQueryResult<SummaryData> {
   async function fetchSummary({ signal }: Abortable): Promise<SummaryData> {
-    function start(): Promise<Success<SummaryData>> {
-      return run("dataset.summarise", { filters }, { target });
-    }
-    const { data } = await runWhileWanted("dataset.summarise", target, signal, start);
+    const parameters = { filters };
+    const { data } = await runWhileWanted(
+      "dataset.summarise",
+      parameters,
+      target,
+      signal,
+    );
     return data;
   }
   return useQuery({
@@ -191,33 +198,41 @@ export function useSummary(
   });
 }
 
-export interface Correlation {
-  correlation: CorrelationData;
+export interface Noted<Data> {
+  data: Data;
   notes: string[];
+}
+
+function useNoted<Id extends OperationId>(
+  operationId: Id,
+  parameters: Parameters,
+  target: Target,
+): UseQueryResult<Noted<Results[Id]>> {
+  async function fetchNoted({ signal }: Abortable): Promise<Noted<Results[Id]>> {
+    const found = await runWhileWanted(operationId, parameters, target, signal);
+    return { data: found.data, notes: found.warnings };
+  }
+  return useQuery({
+    queryKey: [...JOB_KEY, operationId, target, parameters],
+    queryFn: fetchNoted,
+    staleTime: Infinity,
+  });
 }
 
 export function useCorrelation(
   target: Target,
   method: Method,
   filters: Filter[],
-): UseQueryResult<Correlation> {
-  async function fetchCorrelation({ signal }: Abortable): Promise<Correlation> {
-    function start(): Promise<Success<CorrelationData>> {
-      return run("dataset.correlate", { method, filters }, { target });
-    }
-    const { data, warnings } = await runWhileWanted(
-      "dataset.correlate",
-      target,
-      signal,
-      start,
-    );
-    return { correlation: data, notes: warnings };
-  }
-  return useQuery({
-    queryKey: [...JOB_KEY, "correlation", target, method, filters],
-    queryFn: fetchCorrelation,
-    staleTime: Infinity,
-  });
+): UseQueryResult<Noted<CorrelationData>> {
+  return useNoted("dataset.correlate", { method, filters }, target);
+}
+
+export function useTest(
+  target: Target,
+  question: Question,
+  filters: Filter[],
+): UseQueryResult<Noted<TestData>> {
+  return useNoted("dataset.run_test", { question, filters }, target);
 }
 
 export function useChart(

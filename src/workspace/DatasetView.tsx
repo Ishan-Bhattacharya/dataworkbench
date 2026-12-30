@@ -11,6 +11,7 @@ import { ChangePanel } from "../inspector/ChangePanel";
 import { ColumnProfile } from "../inspector/ColumnProfile";
 import { DatasetProfile } from "../inspector/DatasetProfile";
 import { Tabs } from "../Tabs";
+import { TestPanel } from "../inference/TestPanel";
 import { ExportForm } from "./ExportForm";
 import { useWorkspace, type Area, type Inspected } from "./store";
 
@@ -21,6 +22,7 @@ const INSPECTED: { value: Inspected; label: string }[] = [
 const AREAS: { value: Area; label: string }[] = [
   { value: "chart", label: "Chart" },
   { value: "correlation", label: "Correlation" },
+  { value: "tests", label: "Tests" },
 ];
 
 function Profiles({ view }: { view: View }): ReactElement {
@@ -50,6 +52,9 @@ function Analysis({
   let content = <ChartPanel view={view} columns={columns} />;
   if (area === "correlation") {
     content = <CorrelationPanel view={view} />;
+  }
+  if (area === "tests") {
+    content = <TestPanel view={view} columns={columns} />;
   }
   return (
     <Tabs label="Analysis" tabs={AREAS} selected={area} onSelect={showArea}>

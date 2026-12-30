@@ -32,7 +32,7 @@ export interface Options {
   color: ColumnInfo[];
 }
 
-function isNumber({ dtype }: ColumnInfo): boolean {
+export function isNumber({ dtype }: ColumnInfo): boolean {
   return kindOf(dtype) === "number";
 }
 
@@ -67,7 +67,10 @@ export function optionsFor(kind: ChartKind, columns: ColumnInfo[]): Options {
   };
 }
 
-function firstOf(wanted: (string | null)[], allowed: ColumnInfo[]): string | undefined {
+export function firstOf(
+  wanted: (string | null)[],
+  allowed: ColumnInfo[],
+): string | undefined {
   const names = new Set(allowed.map(nameOf));
   function isAllowed(name: string | null): boolean {
     return name !== null && names.has(name);

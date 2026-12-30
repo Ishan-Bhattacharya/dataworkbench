@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 
-import type { Method, Pair } from "../engine/contracts";
-import { useCorrelation, type Correlation, type View } from "../engine/queries";
+import type { CorrelationData, Method, Pair } from "../engine/contracts";
+import { useCorrelation, type Noted, type View } from "../engine/queries";
 import { SelectField, type Choice } from "../fields";
 import { plural } from "../format";
 import { Notes, Unfinished } from "../Outcome";
@@ -89,8 +89,8 @@ function toHeading(name: string): ReactElement {
   );
 }
 
-function Heatmap({ shown }: { shown: Correlation }): ReactElement {
-  const { correlation, notes } = shown;
+function Heatmap({ shown }: { shown: Noted<CorrelationData> }): ReactElement {
+  const { data: correlation, notes } = shown;
   const { columns, method, matching_rows } = correlation;
   if (columns.length < 2) {
     return <p className="text-muted">Correlation needs at least two number columns.</p>;

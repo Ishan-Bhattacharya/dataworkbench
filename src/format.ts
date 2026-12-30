@@ -103,3 +103,16 @@ export function withShare(count: number, total: number): string {
   }
   return `${shown} (${((100 * count) / total).toFixed(1)}%)`;
 }
+
+const SMALLEST_CHANCE = 0.0001;
+
+export function pValue(value: number): string {
+  if (value < SMALLEST_CHANCE) {
+    return `< ${SMALLEST_CHANCE.toString()}`;
+  }
+  return value.toLocaleString("en-US", { maximumFractionDigits: 4 });
+}
+
+export function range(low: Json, high: Json): string {
+  return `${statistic(low)} to ${statistic(high)}`;
+}

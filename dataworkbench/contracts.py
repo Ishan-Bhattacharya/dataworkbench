@@ -74,6 +74,7 @@ class ErrorCode(StrEnum):
     PREVIEW_NOT_FOUND = "preview_not_found"
     RESERVED_COLUMN = "reserved_column"
     STALE_VERSION = "stale_version"
+    TEST_REFUSED = "test_refused"
     UNSUPPORTED_FORMAT = "unsupported_format"
     VERSION_NOT_FOUND = "version_not_found"
     WORKSPACE_NOT_FOUND = "workspace_not_found"

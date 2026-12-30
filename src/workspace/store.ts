@@ -16,10 +16,11 @@ import type {
   SortKey,
   Target,
 } from "../engine/contracts";
+import { DEFAULT_TEST, type TestChoices } from "../inference/questions";
 
 export type Panel = "profile" | "fill" | "duplicates" | "type";
 export type Inspected = "column" | "dataset";
-export type Area = "chart" | "correlation";
+export type Area = "chart" | "correlation" | "tests";
 
 export interface DrawnChart {
   target: Target;
@@ -43,6 +44,7 @@ interface Workspace {
   inspecting: Inspected;
   area: Area;
   method: Method;
+  test: TestChoices;
   filtering: boolean;
   charting: boolean;
   exporting: boolean;
@@ -59,6 +61,7 @@ interface Workspace {
   inspect: (inspecting: Inspected) => void;
   showArea: (area: Area) => void;
   chooseMethod: (method: Method) => void;
+  chooseTest: (changes: Partial<TestChoices>) => void;
   openPair: (x: string, y: string) => void;
   toggleFiltering: () => void;
   toggleCharting: () => void;
@@ -80,6 +83,7 @@ export const EMPTY = {
   inspecting: "column",
   area: "chart",
   method: "pearson",
+  test: DEFAULT_TEST,
   filtering: false,
   charting: false,
   exporting: false,
@@ -125,6 +129,12 @@ function build(set: StoreApi<Workspace>["setState"]): Workspace {
     },
     chooseMethod(method) {
       set({ method });
+    },
+    chooseTest(changes) {
+      function merge({ test }: Workspace): Partial<Workspace> {
+        return { test: { ...test, ...changes } };
+      }
+      set(merge);
     },
     openPair(x, y) {
       function plot({ chart }: Workspace): Partial<Workspace> {

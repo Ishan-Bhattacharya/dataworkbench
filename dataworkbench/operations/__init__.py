@@ -10,6 +10,7 @@ from dataworkbench.operations.jobs import CANCEL_JOB, LIST_JOBS
 from dataworkbench.operations.list_datasets import LIST_DATASETS
 from dataworkbench.operations.profile_column import PROFILE_COLUMN
 from dataworkbench.operations.read_page import READ_PAGE
+from dataworkbench.operations.run_test import RUN_TEST
 from dataworkbench.operations.saved_charts import (
     DELETE_CHART,
     LIST_CHARTS,
@@ -29,6 +30,7 @@ def build_registry() -> OperationRegistry:
         PROFILE_COLUMN,
         SUMMARISE,
         CORRELATE,
+        RUN_TEST,
         CHART,
         CHART_ROWS,
         SAVE_CHART,

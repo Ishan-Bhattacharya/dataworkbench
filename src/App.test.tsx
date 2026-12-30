@@ -562,3 +562,123 @@ async function stopsAbandonedWork(): Promise<void> {
   await screen.findByRole("button", { name: "price and qty: 0.82, 7 rows" });
 }
 test("leaving the correlation stops its work", stopsAbandonedWork);
+
+async function openTests(): Promise<void> {
+  await openOrders();
+  await press("Plot");
+  await pressTab("Tests");
+}
+
+const GROUP_QUESTION = {
+  kind: "two_groups",
+  column: "price",
+  group: "region",
+  first: 800,
+  second: 120,
+  test: "welch",
+};
+const ANSWER = "800 averages 42 more than 120 (95% interval: 31 to 53).";
+
+async function answersQuestion(): Promise<void> {
+  engine.notes.set("dataset.run_test", ["Left out 1 of 8 rows."]);
+  await openTests();
+  await screen.findByText(ANSWER);
+  screen.getByText("Left out 1 of 8 rows.");
+  const effect = screen.getByText("0.62 (medium)");
+  const chance = screen.getByText("< 0.0001");
+  const order = effect.compareDocumentPosition(chance);
+  expect(order).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  screen.getByText("t(28.4) = 7.5");
+  expect(engine.sent("dataset.run_test")[0]?.parameters).toEqual({
+    question: GROUP_QUESTION,
+    filters: [],
+  });
+}
+test("a question is answered with its effect before its p-value", answersQuestion);
+
+async function switchesTest(): Promise<void> {
+  await openTests();
+  await press("Use Mann-Whitney");
+  function resent(): void {
+    expect(engine.sent("dataset.run_test").at(-1)?.parameters).toMatchObject({
+      question: { ...GROUP_QUESTION, test: "mann_whitney" },
+    });
+  }
+  await waitFor(resent);
+}
+test("the alternative test is one click away", switchesTest);
+
+function optionsOf(label: string): (string | null)[] {
+  const field = screen.getByLabelText<HTMLSelectElement>(label);
+  function textOf({ textContent }: HTMLOptionElement): string | null {
+    return textContent;
+  }
+  return Array.from(field.options).map(textOf);
+}
+
+async function offersGroups(): Promise<void> {
+  await openTests();
+  await screen.findByText(ANSWER);
+  expect(optionsOf("First group")).toEqual(["800"]);
+  expect(optionsOf("Second group")).toEqual(["120"]);
+  await press("Swap groups");
+  function swapped(): void {
+    expect(engine.sent("dataset.run_test").at(-1)?.parameters).toMatchObject({
+      question: { first: 120, second: 800 },
+    });
+  }
+  await waitFor(swapped);
+}
+test("groups come from the chosen column", offersGroups);
+
+async function explainsRefusal(): Promise<void> {
+  engine.failures.set("dataset.run_test", "Group 120 has 1 row.");
+  await openTests();
+  expect((await screen.findByRole("alert")).textContent).toBe("Group 120 has 1 row.");
+}
+test("a refused test says why", explainsRefusal);
+
+async function replacesQuestion(): Promise<void> {
+  engine.held.add("dataset.run_test");
+  await openTests();
+  await screen.findByRole("region", { name: "Background work" });
+  type("Question", "two_numbers");
+  function replaced(): void {
+    expect(engine.sent("job.cancel")).toHaveLength(1);
+    expect(engine.sent("dataset.run_test")).toHaveLength(2);
+  }
+  await waitFor(replaced);
+  expect(screen.queryByText(ANSWER)).toBeNull();
+  engine.finishAll();
+  await screen.findByText(/^price and qty rise together/);
+  expect(screen.queryByText("The work was cancelled.")).toBeNull();
+}
+test("changing the question replaces a running test", replacesQuestion);
+
+async function waitsForValue(): Promise<void> {
+  await openTests();
+  await screen.findByText(ANSWER);
+  type("Question", "one_average");
+  await screen.findByText("Enter the number to compare the average with.");
+  type("Compare with", "4");
+  type("Compare with", "400");
+  expect(engine.sent("dataset.run_test")).toHaveLength(1);
+  await press("Compare");
+  await screen.findByText(/^price averages 42/);
+  expect(engine.sent("dataset.run_test").at(-1)?.parameters).toMatchObject({
+    question: { kind: "one_average", column: "price", value: 400, test: "t" },
+  });
+}
+test("a value is compared once it is complete", waitsForValue);
+
+async function listsPairs(): Promise<void> {
+  const pair = { first: 800, second: 120, difference: 42, low: 31, high: 53 };
+  engine.finding = { ...engine.finding, pairs: [{ ...pair, p_value: 0.03 }] };
+  await openTests();
+  type("Question", "many_groups");
+  await screen.findByText("At least one group's average differs.");
+  const table = screen.getByRole("table", { name: "Every two groups" });
+  within(table).getByText("31 to 53");
+  within(table).getByText("0.03");
+}
+test("many groups are also compared two by two", listsPairs);

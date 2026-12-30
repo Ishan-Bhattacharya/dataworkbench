@@ -1,5 +1,6 @@
 """A real engine over a temporary workspace, shared by the tests."""
 
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +24,11 @@ from dataworkbench.registry import OperationRegistry
 from dataworkbench.storage import Storage
 
 JOBS = Jobs()
+
+
+def has_loaded_scipy() -> bool:
+    """Tell whether this process loaded SciPy along with the engine."""
+    return "scipy" in sys.modules
 
 
 @dataclass(frozen=True)

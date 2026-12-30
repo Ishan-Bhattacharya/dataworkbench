@@ -7,8 +7,10 @@ requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.170.6",
+    "numpy>=2.6.0",
     "polars>=2.2.0",
     "pydantic>=2.14.4",
+    "scipy>=1.18.1",
     "sqlalchemy>=2.1.10",
     "uvicorn>=0.58.0",
 ]
@@ -18,11 +20,11 @@ dev = [
     "httpx2>=2.18.4",
     "hypothesis>=6.179.0",
     "mypy>=1.18",
-    "numpy>=2.6.0",
     "pyright>=1.1.400",
     "pytest>=8",
     "pytest-cov>=6",
     "ruff>=0.14",
+    "scipy-stubs>=1.18.1",
 ]
 
 [tool.ruff]
