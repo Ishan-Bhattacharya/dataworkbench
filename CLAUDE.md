@@ -2,19 +2,25 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Status: design stage, tooling only
+## Status: local engine started
 
-The repository holds design documents and the quality gate. There is no application code yet, so there is no build command.
+`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves pages of rows. There is no desktop shell, frontend, worker pool or AI code yet.
+
+```bash
+DATAWORKBENCH_TOKEN=choose-a-token uv run python -m dataworkbench --workspace ./workspace
+```
 
 ```bash
 uv run pytest
 ```
 
 ```bash
-uv run pytest tests/test_main.py --no-cov
+uv run pytest tests/test_read_page.py --no-cov
 ```
 
-The first runs every test and fails under 90% coverage. The second runs one file.
+The first starts the engine on `127.0.0.1:8765`. The second runs every test and fails under 90% coverage. The third runs one file.
+
+To add an operation, create a module in `dataworkbench/operations/` with a parameter model, a handler and an `OperationDefinition`, and list it in `operations/__init__.py`. To change a metadata table, edit `metadata.py` and add a revision in `migrations/versions/`; a test fails if they differ.
 
 After every file edit, `uv run ruff check . && uv run mypy .` must pass. `.claude/settings.json` runs it for edit tools; run it yourself after editing through the shell.
 
@@ -26,7 +32,7 @@ pnpm install
 scripts/check.sh
 ```
 
-`scripts/check.sh` must pass before any change is done. It needs `pnpm` 10 on PATH (the installed Corepack is too old to fetch pnpm) and, once `Cargo.toml` exists, a Rust toolchain.
+`scripts/check.sh` must pass before any change is done. It needs Node 24 (`nvm use` reads `.nvmrc`), `pnpm` 10 on PATH (`npm install -g pnpm@10.34.10`) and, once `Cargo.toml` exists, a Rust toolchain.
 
 Rules, all of which apply to new code:
 
@@ -35,7 +41,7 @@ Rules, all of which apply to new code:
 - Nesting depth is at most 2 blocks inside a function.
 - No inline expressions: no ternaries, lambdas or walrus in Python; no ternaries, inline callbacks or computed JSX props in TypeScript.
 - No duplicate code (jscpd, 0% threshold, 40 tokens) and no duplicate functions.
-- Strict typing: Pyright `strict`, mypy `strict` with explicit `Any` banned, `tsc` strict plus `typescript-eslint` `strictTypeChecked`.
+- Strict typing: Pyright `strict`, mypy `strict` with explicit `Any` banned (the Pydantic plugin is required for `BaseModel` to pass), `tsc` strict plus `typescript-eslint` `strictTypeChecked`.
 
 Comments:
 
@@ -83,7 +89,7 @@ Two main processes, designed as a modular monolith:
 
 Follow the stages in `stack.md`. Core covers import, grid, profiling, cleaning, versioning, basic charts and export. Encoding, temporal features and statistical tests come incrementally after it. The copilot is integrated only once the shared operation contract works reliably.
 
-Planned tooling not yet set up: Hypothesis (Python); Prettier, Vitest and Playwright (frontend); rustfmt (Rust).
+Planned tooling not yet set up: Prettier, Vitest and Playwright (frontend); rustfmt (Rust).
 
 ## Known doc conflict
 

@@ -1,0 +1,106 @@
+"""The HTTP API requires a token and carries typed requests."""
+
+from collections.abc import Generator
+from pathlib import Path
+
+import pytest
+import uvicorn
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from dataworkbench.__main__ import ACCESS_VARIABLE, main
+from dataworkbench.api import create_app
+from dataworkbench.contracts import OperationResult
+from tests.engine import Engine
+
+HEADERS = {"Authorization": "Bearer example"}
+
+
+@pytest.fixture
+def client(engine: Engine) -> Generator[TestClient]:
+    """Provide a client that has not authenticated."""
+    app = create_app(engine.storage, engine.metadata, "example")
+    with TestClient(app) as opened:
+        yield opened
+
+
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}])
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "/health"), ("GET", "/operations"), ("POST", "/operations")],
+)
+def test_every_route_requires_the_token(
+    client: TestClient, headers: dict[str, str], method: str, path: str
+) -> None:
+    """A missing or wrong token is refused before anything runs."""
+    assert client.request(method, path, headers=headers).status_code == 401
+
+
+def test_the_schema_is_not_public(client: TestClient) -> None:
+    """FastAPI's documentation routes would bypass the token."""
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404
+
+
+def test_health_names_the_workspace(client: TestClient, engine: Engine) -> None:
+    """Clients need the workspace identifier to build requests."""
+    body = client.get("/health", headers=HEADERS).json()
+    assert body == {"status": "ready", "workspace_id": engine.metadata.workspace_id}
+
+
+def test_operations_are_discoverable(client: TestClient) -> None:
+    """Each operation publishes its parameter schema."""
+    body = client.get("/operations", headers=HEADERS).json()
+    effects = {item["operation_id"]: item["effect"] for item in body}
+    assert effects == {"dataset.import": "create", "dataset.read_page": "read"}
+    assert body[1]["parameter_schema"]["properties"]["limit"]["maximum"] == 1000
+
+
+def test_a_file_can_be_imported_and_read(
+    client: TestClient, engine: Engine, tmp_path: Path
+) -> None:
+    """The whole path works over HTTP."""
+    source = tmp_path / "a.csv"
+    _ = source.write_text("a\n7\n")
+
+    def send(
+        operation_id: str, parameters: dict[str, str], dataset_id: str | None = None
+    ) -> OperationResult:
+        version = None
+        if dataset_id is not None:
+            version = 1
+        request = engine.request(operation_id, parameters, dataset_id, version)
+        body = request.model_dump(mode="json")
+        response = client.post("/operations", headers=HEADERS, json=body)
+        assert response.status_code == 200
+        return OperationResult.model_validate(response.json())
+
+    imported = send("dataset.import", {"path": str(source)})
+    page = send("dataset.read_page", {}, imported.dataset_id)
+    assert page.data is not None
+    assert page.data["rows"] == [[7]]
+
+
+def test_starting_without_a_token_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The engine never runs unprotected."""
+    monkeypatch.delenv(ACCESS_VARIABLE, raising=False)
+    with pytest.raises(SystemExit, match=ACCESS_VARIABLE):
+        main(["--workspace", str(tmp_path / "workspace")])
+    assert not (tmp_path / "workspace").exists()
+
+
+def test_the_engine_listens_only_on_loopback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Other machines cannot reach the API."""
+    calls: list[tuple[str, int]] = []
+
+    def record(_app: FastAPI, host: str, port: int) -> None:
+        calls.append((host, port))
+
+    monkeypatch.setenv(ACCESS_VARIABLE, "example")
+    monkeypatch.setattr(uvicorn, "run", record)
+    main(["--workspace", str(tmp_path / "workspace"), "--port", "9000"])
+    assert calls == [("127.0.0.1", 9000)]
