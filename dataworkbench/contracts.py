@@ -10,6 +10,17 @@ class EffectType(StrEnum):
 
     READ = "read"
     CREATE = "create"
+    MODIFY = "modify"
+    RESTORE = "restore"
+
+
+class ExecutionMode(StrEnum):
+    """Which part of an operation to run. Only modifications are previewed."""
+
+    EXECUTE = "execute"
+    PREVIEW = "preview"
+    COMMIT = "commit"
+    DISCARD = "discard"
 
 
 class RequestSource(StrEnum):
@@ -30,21 +41,37 @@ class ResultStatus(StrEnum):
 class ErrorCode(StrEnum):
     """Stable identifiers for every failure a caller can receive."""
 
+    APPROVAL_REQUIRED = "approval_required"
+    CHANGE_FAILED = "change_failed"
     COLUMN_NOT_FOUND = "column_not_found"
+    CONVERSION_FAILED = "conversion_failed"
     DATASET_NOT_FOUND = "dataset_not_found"
     FILE_MALFORMED = "file_malformed"
     FILE_NOT_FOUND = "file_not_found"
     FILE_UNREADABLE = "file_unreadable"
     INTERNAL = "internal"
     INVALID_FILTER = "invalid_filter"
+    INVALID_MODE = "invalid_mode"
     INVALID_PARAMETERS = "invalid_parameters"
     INVALID_SCOPE = "invalid_scope"
     INVALID_SORT = "invalid_sort"
+    NO_VERSION_TO_RESTORE = "no_version_to_restore"
     OPERATION_NOT_FOUND = "operation_not_found"
+    PREVIEW_MISMATCH = "preview_mismatch"
+    PREVIEW_NOT_FOUND = "preview_not_found"
     RESERVED_COLUMN = "reserved_column"
+    STALE_VERSION = "stale_version"
     UNSUPPORTED_FORMAT = "unsupported_format"
     VERSION_NOT_FOUND = "version_not_found"
     WORKSPACE_NOT_FOUND = "workspace_not_found"
+
+
+def distinct(names: list[str]) -> list[str]:
+    """Reject a selection that names a column twice."""
+    if len(set(names)) < len(names):
+        message = "Columns must be distinct"
+        raise ValueError(message)
+    return names
 
 
 class Contract(BaseModel):
@@ -70,6 +97,8 @@ class OperationRequest(Contract):
     input_version: int | None = None
     operation_id: str
     parameters: dict[str, JsonValue] = Field(default_factory=dict)
+    execution_mode: ExecutionMode = ExecutionMode.EXECUTE
+    preview_id: str | None = None
 
 
 class OperationError(Contract):
@@ -87,6 +116,8 @@ class OperationResult(Contract):
     dataset_id: str | None = None
     input_version: int | None = None
     output_version: int | None = None
+    preview_id: str | None = None
+    warnings: list[str] = Field(default_factory=list)
     data: dict[str, JsonValue] | None = None
     error: OperationError | None = None
 

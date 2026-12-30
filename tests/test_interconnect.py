@@ -13,6 +13,7 @@ from dataworkbench.contracts import (
     OperationFailedError,
     ResultStatus,
 )
+from dataworkbench.previews import PreviewStore
 from dataworkbench.registry import (
     ExecutionContext,
     OperationDefinition,
@@ -43,7 +44,7 @@ def example(tmp_path: Path) -> Generator[Engine]:
     """Provide an engine that only knows the example operation."""
     opened = open_engine(tmp_path, OperationRegistry([DIVIDE]))
     yield opened
-    opened.metadata.close()
+    opened.close()
 
 
 def test_a_valid_request_returns_the_handler_output(example: Engine) -> None:
@@ -110,7 +111,10 @@ def test_the_scope_must_match_the_effect(
 def test_a_handler_cannot_use_a_target_it_did_not_receive(engine: Engine) -> None:
     """A missing target is a structured failure rather than a crash."""
     context = ExecutionContext(
-        engine.request("any", {}), engine.storage, engine.metadata
+        engine.request("any", {}),
+        engine.storage,
+        engine.metadata,
+        PreviewStore(engine.storage),
     )
     with pytest.raises(OperationFailedError, match="input version are required"):
         _ = context.require_target()

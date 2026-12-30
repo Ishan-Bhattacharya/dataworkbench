@@ -1,6 +1,6 @@
 """Operation definitions and the registry that callers discover them from."""
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -14,6 +14,7 @@ from dataworkbench.contracts import (
     OperationRequest,
 )
 from dataworkbench.metadata import MetadataStore, VersionRecord
+from dataworkbench.previews import PreviewStore
 from dataworkbench.storage import Storage
 
 
@@ -24,6 +25,7 @@ class ExecutionContext:
     request: OperationRequest
     storage: Storage
     metadata: MetadataStore
+    previews: PreviewStore
     target: VersionRecord | None = None
 
     def require_target(self) -> VersionRecord:
@@ -42,6 +44,8 @@ class Outcome:
     data: dict[str, JsonValue]
     dataset_id: str
     output_version: int | None = None
+    preview_id: str | None = None
+    warnings: Sequence[str] = ()
 
 
 class OperationSummary(Contract):

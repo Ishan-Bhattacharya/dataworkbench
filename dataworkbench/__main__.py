@@ -43,6 +43,7 @@ def main(argv: Sequence[str]) -> None:
         uvicorn.run(app, host="127.0.0.1", port=arguments.port)
     finally:
         metadata.close()
+        storage.close()
 
 
 if __name__ == "__main__":

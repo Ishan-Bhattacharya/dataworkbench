@@ -1,6 +1,6 @@
 """Workspace metadata: datasets, versions, columns and operation history."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -9,86 +9,29 @@ from uuid import uuid4
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import DateTime, Engine, ForeignKey, create_engine, event, select
+from pydantic import JsonValue
+from sqlalchemy import Engine, Select, create_engine, event, func, select, update
 from sqlalchemy.engine import URL
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+from sqlalchemy.orm import Session
 
 from dataworkbench.contracts import (
     ColumnInfo,
+    Contract,
     ErrorCode,
     OperationFailedError,
     OperationRequest,
+    RequestSource,
+)
+from dataworkbench.tables import (
+    Base,
+    ColumnRow,
+    DatasetRow,
+    OperationRow,
+    VersionRow,
+    WorkspaceRow,
 )
 
 MIGRATIONS = Path(__file__).parent / "migrations"
-
-
-def now() -> datetime:
-    """Return the current time in UTC."""
-    return datetime.now(UTC)
-
-
-class Base(DeclarativeBase):
-    """Declarative base for every metadata table."""
-
-
-class WorkspaceRow(Base):
-    """The single workspace a folder holds."""
-
-    __tablename__ = "workspace"
-
-    id: Mapped[str] = mapped_column(primary_key=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(), default=now)
-
-
-class DatasetRow(Base):
-    """One imported dataset."""
-
-    __tablename__ = "dataset"
-
-    id: Mapped[str] = mapped_column(primary_key=True)
-    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspace.id"))
-    source_name: Mapped[str]
-    source_sha256: Mapped[str]
-    created_at: Mapped[datetime] = mapped_column(DateTime(), default=now)
-
-
-class VersionRow(Base):
-    """One immutable version of a dataset."""
-
-    __tablename__ = "dataset_version"
-
-    dataset_id: Mapped[str] = mapped_column(ForeignKey("dataset.id"), primary_key=True)
-    number: Mapped[int] = mapped_column(primary_key=True)
-    row_count: Mapped[int]
-    created_at: Mapped[datetime] = mapped_column(DateTime(), default=now)
-
-
-class ColumnRow(Base):
-    """One column of a dataset version."""
-
-    __tablename__ = "column_schema"
-
-    dataset_id: Mapped[str] = mapped_column(ForeignKey("dataset.id"), primary_key=True)
-    version: Mapped[int] = mapped_column(primary_key=True)
-    position: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str]
-    dtype: Mapped[str]
-
-
-class OperationRow(Base):
-    """One operation that produced a dataset version."""
-
-    __tablename__ = "operation"
-
-    id: Mapped[str] = mapped_column(primary_key=True)
-    request_id: Mapped[str]
-    source: Mapped[str]
-    operation_id: Mapped[str]
-    parameters_json: Mapped[str]
-    dataset_id: Mapped[str] = mapped_column(ForeignKey("dataset.id"))
-    output_version: Mapped[int]
-    created_at: Mapped[datetime] = mapped_column(DateTime(), default=now)
 
 
 @dataclass(frozen=True)
@@ -119,6 +62,116 @@ class SourceRecord:
 
     name: str
     sha256: str
+
+
+@dataclass(frozen=True)
+class Content:
+    """Shape of a version that has no number yet."""
+
+    row_count: int
+    columns: Sequence[ColumnInfo]
+
+
+class RecordedParameters(Contract):
+    """Parameters as stored with an operation."""
+
+    parameters: dict[str, JsonValue]
+
+
+class VersionEntry(Contract):
+    """One version and the operation that made it."""
+
+    number: int
+    parent: int | None
+    row_count: int
+    operation_id: str
+    source: RequestSource
+    parameters: dict[str, JsonValue]
+    created_at: datetime
+
+
+class History(Contract):
+    """Every version of a dataset, oldest first."""
+
+    current_version: int
+    versions: list[VersionEntry]
+
+
+def describe(version: VersionRow, operation: OperationRow) -> VersionEntry:
+    """Combine a version with its operation. SQLite drops the UTC marker."""
+    recorded = RecordedParameters.model_validate_json(operation.parameters_json)
+    return VersionEntry(
+        number=version.number,
+        parent=version.parent,
+        row_count=version.row_count,
+        operation_id=operation.operation_id,
+        source=RequestSource(operation.source),
+        parameters=recorded.parameters,
+        created_at=version.created_at.replace(tzinfo=UTC),
+    )
+
+
+def stale() -> OperationFailedError:
+    """Build the error for a request about an outdated version."""
+    return OperationFailedError(
+        ErrorCode.STALE_VERSION, "The dataset has changed. Reload it and try again."
+    )
+
+
+def scope_of(request: OperationRequest) -> tuple[str, int]:
+    """Return the dataset and version a request acts on."""
+    if request.dataset_id is None or request.input_version is None:
+        raise OperationFailedError(
+            ErrorCode.INVALID_SCOPE, "A dataset and input version are required."
+        )
+    return request.dataset_id, request.input_version
+
+
+def move_current(session: Session, dataset_id: str, expected: int, new: int) -> None:
+    """Change the current version, but only if nobody else has.
+
+    Writing first also takes SQLite's write lock before anything is read.
+    """
+    moved = session.scalars(
+        update(DatasetRow)
+        .where(DatasetRow.id == dataset_id, DatasetRow.current_version == expected)
+        .values(current_version=new)
+        .returning(DatasetRow.id)
+    ).one_or_none()
+    if moved is None:
+        raise stale()
+
+
+def version_rows(
+    request: OperationRequest, version: VersionRecord, parent: int | None
+) -> list[Base]:
+    """Build the rows that describe a version and the operation behind it."""
+    key, number = version.dataset_id, version.number
+    rows: list[Base] = [
+        VersionRow(
+            dataset_id=key, number=number, parent=parent, row_count=version.row_count
+        ),
+        OperationRow(
+            id=str(uuid4()),
+            request_id=request.request_id,
+            source=request.source,
+            operation_id=request.operation_id,
+            parameters_json=request.model_dump_json(include={"parameters"}),
+            dataset_id=key,
+            output_version=number,
+        ),
+    ]
+    rows.extend(
+        ColumnRow(
+            dataset_id=key,
+            version=number,
+            position=position,
+            name=column.name,
+            dtype=column.dtype,
+        )
+        for position, column in enumerate(version.columns)
+    )
+    return rows
 
 
 def enforce_foreign_keys(connection: SqliteConnection, _record: object) -> None:
@@ -166,41 +219,94 @@ class MetadataStore:
         self, request: OperationRequest, source: SourceRecord, version: VersionRecord
     ) -> None:
         """Record a dataset, its first version and its import in one transaction."""
-        key = version.dataset_id
-        rows: list[Base] = [
-            VersionRow(
-                dataset_id=key, number=version.number, row_count=version.row_count
-            ),
-            OperationRow(
-                id=str(uuid4()),
-                request_id=request.request_id,
-                source=request.source,
-                operation_id=request.operation_id,
-                parameters_json=request.model_dump_json(include={"parameters"}),
-                dataset_id=key,
-                output_version=version.number,
-            ),
-        ]
-        rows.extend(
-            ColumnRow(
-                dataset_id=key,
-                version=version.number,
-                position=position,
-                name=column.name,
-                dtype=column.dtype,
-            )
-            for position, column in enumerate(version.columns)
-        )
         dataset = DatasetRow(
-            id=key,
+            id=version.dataset_id,
             workspace_id=self.workspace_id,
             source_name=source.name,
             source_sha256=source.sha256,
+            current_version=version.number,
         )
         with Session(self._engine) as session, session.begin():
             session.add(dataset)
             session.flush()
-            session.add_all(rows)
+            session.add_all(version_rows(request, version, None))
+
+    def add_version(
+        self, request: OperationRequest, content: Content, place: Callable[[int], None]
+    ) -> int:
+        """Record the next version of a dataset, and make it current.
+
+        `place` stores the file while the transaction is open, so a failure on
+        either side leaves the previous version current.
+        """
+        dataset_id, parent = scope_of(request)
+        latest = select(func.max(VersionRow.number)).where(
+            VersionRow.dataset_id == dataset_id
+        )
+        with Session(self._engine) as session, session.begin():
+            move_current(session, dataset_id, parent, parent)
+            number = session.scalars(latest).one() + 1
+            move_current(session, dataset_id, parent, number)
+            version = VersionRecord(
+                dataset_id, number, content.row_count, content.columns
+            )
+            session.add_all(version_rows(request, version, parent))
+            session.flush()
+            place(number)
+        return number
+
+    def require_current(self, dataset_id: str, number: int) -> None:
+        """Fail unless a version is the one the dataset currently shows."""
+        with Session(self._engine) as session:
+            row = session.get(DatasetRow, dataset_id)
+            if row is None or row.current_version != number:
+                raise stale()
+
+    def undo(self, dataset_id: str, number: int) -> int:
+        """Return to the version that the current one was made from."""
+        parent = select(VersionRow.parent).where(
+            VersionRow.dataset_id == dataset_id, VersionRow.number == number
+        )
+        return self._restore(dataset_id, number, parent)
+
+    def redo(self, dataset_id: str, number: int) -> int:
+        """Go forward to the newest version made from the current one."""
+        child = select(func.max(VersionRow.number)).where(
+            VersionRow.dataset_id == dataset_id, VersionRow.parent == number
+        )
+        return self._restore(dataset_id, number, child)
+
+    def _restore[T: int | None](
+        self, dataset_id: str, number: int, target: Select[T]
+    ) -> int:
+        with Session(self._engine) as session, session.begin():
+            move_current(session, dataset_id, number, number)
+            found = session.scalars(target).one()
+            if found is None:
+                raise OperationFailedError(
+                    ErrorCode.NO_VERSION_TO_RESTORE, "There is no version to move to."
+                )
+            move_current(session, dataset_id, number, found)
+            return found
+
+    def history(self, dataset_id: str) -> History:
+        """List every version of a dataset with the operation that made it."""
+        query = (
+            select(VersionRow, OperationRow)
+            .join(
+                OperationRow,
+                (OperationRow.dataset_id == VersionRow.dataset_id)
+                & (OperationRow.output_version == VersionRow.number),
+            )
+            .where(VersionRow.dataset_id == dataset_id)
+            .order_by(VersionRow.number)
+        )
+        with Session(self._engine) as session:
+            dataset = session.get_one(DatasetRow, dataset_id)
+            return History(
+                current_version=dataset.current_version,
+                versions=[describe(*row) for row in session.execute(query)],
+            )
 
     def version(self, dataset_id: str, number: int) -> VersionRecord:
         """Load one version, or fail if the dataset or version is unknown."""

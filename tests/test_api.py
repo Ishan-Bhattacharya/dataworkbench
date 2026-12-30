@@ -56,6 +56,12 @@ def test_operations_are_discoverable(client: TestClient) -> None:
         "dataset.import": "create",
         "dataset.read_page": "read",
         "dataset.profile_column": "read",
+        "clean.fill_blanks": "modify",
+        "clean.remove_duplicates": "modify",
+        "clean.change_type": "modify",
+        "dataset.history": "read",
+        "dataset.undo": "restore",
+        "dataset.redo": "restore",
     }
     assert body[1]["parameter_schema"]["properties"]["limit"]["maximum"] == 1000
 

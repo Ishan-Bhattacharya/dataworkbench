@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status: local engine started
 
-`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves filtered, sorted pages of rows and column profiles. There is no desktop shell, frontend, worker pool or AI code yet.
+`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves filtered, sorted pages of rows and column profiles. Cleaning operations change a dataset through preview, commit and undo. There is no desktop shell, frontend, worker pool or AI code yet.
 
 ```bash
 DATAWORKBENCH_TOKEN=choose-a-token uv run python -m dataworkbench --workspace ./workspace
@@ -22,7 +22,9 @@ The first starts the engine on `127.0.0.1:8765`. The second runs every test and 
 
 Page reads order row IDs first and then fetch only the visible rows (`view.py`, `operations/read_page.py`); sorting whole rows takes over a second per page at 1M rows. Refer to columns with `cs.by_name`, not `pl.col`, which treats names such as `*` as patterns.
 
-To add an operation, create a module in `dataworkbench/operations/` with a parameter model, a handler and an `OperationDefinition`, and list it in `operations/__init__.py`. To change a metadata table, edit `metadata.py` and add a revision in `migrations/versions/`; a test fails if they differ.
+Operations that change data are defined with `modification()` (`changes.py`) from a function that returns a `Change`; it supplies preview, commit and discard. The Interconnect refuses a commit, undo or redo whose source is not `gui`. A conversion or fill must never round or drop a value without an error or a warning.
+
+To add an operation, create a module in `dataworkbench/operations/` with a parameter model, a handler and an `OperationDefinition`, and list it in `operations/__init__.py`. To change a metadata table, edit `tables.py` and add a revision in `migrations/versions/`; a test fails if they differ.
 
 After every file edit, `uv run ruff check . && uv run mypy .` must pass. `.claude/settings.json` runs it for edit tools; run it yourself after editing through the shell.
 

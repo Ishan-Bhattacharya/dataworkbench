@@ -3,6 +3,7 @@
 import hashlib
 import os
 import shutil
+import tempfile
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -30,13 +31,28 @@ class Storage:
         super().__init__()
         self.metadata_path = root / "metadata.sqlite"
         self._datasets = root / "datasets"
-        self._staging = root / "staging"
         self._datasets.mkdir(parents=True, exist_ok=True)
-        self._staging.mkdir(exist_ok=True)
+        staging = root / "staging"
+        staging.mkdir(exist_ok=True)
+        self._staging = Path(tempfile.mkdtemp(dir=staging))
+
+    def close(self) -> None:
+        """Delete unpublished files, including open previews."""
+        shutil.rmtree(self._staging, ignore_errors=True)
 
     def version_path(self, dataset_id: str, number: int) -> Path:
         """Return where a published dataset version lives."""
         return self._datasets / dataset_id / f"{number}.parquet"
+
+    def preview_path(self, preview_id: str) -> Path:
+        """Return where the output of a preview waits for approval."""
+        return self._staging / f"{preview_id}.parquet"
+
+    def publish_version(self, preview_id: str, dataset_id: str, number: int) -> None:
+        """Turn a preview's output into a dataset version."""
+        staged = self.preview_path(preview_id)
+        flush_to_disk(staged)
+        _ = staged.replace(self.version_path(dataset_id, number))
 
     @contextmanager
     def staged(self, dataset_id: str) -> Generator[Path]:

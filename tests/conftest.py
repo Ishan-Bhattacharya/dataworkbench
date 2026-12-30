@@ -13,4 +13,4 @@ def engine(tmp_path: Path) -> Generator[Engine]:
     """Provide an engine over an empty workspace."""
     opened = open_engine(tmp_path / "workspace")
     yield opened
-    opened.metadata.close()
+    opened.close()

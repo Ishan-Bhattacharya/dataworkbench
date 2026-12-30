@@ -2,7 +2,7 @@
 
 from alembic import context
 
-from dataworkbench.metadata import Base
+from dataworkbench.tables import Base
 
 context.configure(
     connection=context.config.attributes["connection"], target_metadata=Base.metadata

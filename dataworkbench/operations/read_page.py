@@ -3,28 +3,19 @@
 from typing import Annotated
 
 import polars as pl
-import polars.selectors as cs
 from pydantic import AfterValidator, Field, JsonValue
 
 from dataworkbench.contracts import (
     ColumnInfo,
     Contract,
     EffectType,
+    distinct,
 )
 from dataworkbench.json_values import to_json
 from dataworkbench.registry import ExecutionContext, OperationDefinition, Outcome
-from dataworkbench.storage import ROW_ID
-from dataworkbench.view import Filter, SortKey, visible_row_ids
+from dataworkbench.view import Filter, SortKey, rows_by_id, visible_row_ids
 
 MAX_PAGE_ROWS = 1000
-
-
-def distinct(names: list[str]) -> list[str]:
-    """Reject a selection that names a column twice."""
-    if len(set(names)) < len(names):
-        message = "Columns must be distinct"
-        raise ValueError(message)
-    return names
 
 
 class ReadPageParameters(Contract):
@@ -47,13 +38,6 @@ class PageData(Contract):
     rows: list[list[JsonValue]]
 
 
-def fetch(frame: pl.LazyFrame, row_ids: pl.Series, names: list[str]) -> pl.DataFrame:
-    """Load only the given rows, in the given order."""
-    wanted = pl.col(ROW_ID).is_in(row_ids.implode())
-    found = frame.filter(wanted).select(cs.by_name(ROW_ID, *names)).collect()
-    return row_ids.to_frame().join(found, on=ROW_ID, how="left", maintain_order="left")
-
-
 def read_page(context: ExecutionContext, parameters: ReadPageParameters) -> Outcome:
     """Order the matching row identifiers, then load one page of cells."""
     version = context.require_target()
@@ -65,7 +49,7 @@ def read_page(context: ExecutionContext, parameters: ReadPageParameters) -> Outc
     source = pl.scan_parquet(path)
     row_ids = visible_row_ids(source, parameters.filters, parameters.sort)
     page_ids = row_ids.slice(parameters.offset, parameters.limit)
-    cells = fetch(source, page_ids, names)
+    cells = rows_by_id(source, page_ids, names)
     positions = [cells.get_column_index(name) for name in names]
     page = PageData(
         total_rows=version.row_count,

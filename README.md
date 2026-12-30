@@ -1,6 +1,6 @@
 # DataWorkbench AI
 
-A local-first desktop IDE for structured data analysis. This is early work: the local engine can import CSV, TSV and Parquet files and read filtered, sorted pages of rows and profile columns. There is no user interface yet.
+A local-first desktop IDE for structured data analysis. This is early work: the local engine can import CSV, TSV and Parquet files and read filtered, sorted pages of rows, profile columns and clean data. There is no user interface yet.
 
 ## Run the engine
 
@@ -55,6 +55,23 @@ An operation that fails still returns HTTP 200, with `status` set to `failed` an
 - For numbers: mean, median, sample standard deviation, sum and a 20-bar histogram.
 
 Statistics leave out blank and `NaN` cells. The histogram also leaves out infinity.
+
+### Clean data
+
+| Operation | Parameters |
+|---|---|
+| `clean.fill_blanks` | `column`, `method` (`value`, `mean`, `median`, `most_common`, `previous`, `next`), `value` |
+| `clean.remove_duplicates` | `columns` (all by default), `keep` (`first` or `last`) |
+| `clean.change_type` | `column`, `target` (`integer`, `number`, `text`, `boolean`, `date`, `datetime`), `date_format`, `on_error` (`stop` or `blank`) |
+
+A change takes two requests:
+
+1. Send it with `"execution_mode": "preview"`. The result has a `preview_id`, warnings, counts and up to ten affected rows before and after. The dataset does not change.
+2. Send the same request with `"execution_mode": "commit"` and the `preview_id`. The previewed output becomes the next version. Use `"discard"` to drop it instead.
+
+A commit fails if the dataset changed after the preview. Each dataset has one open preview, and previews do not survive a restart.
+
+`dataset.undo` and `dataset.redo` move between versions, and `dataset.history` lists them. No version is deleted, so each one uses disk space. Requests whose source is `ai` can preview but not commit, undo or redo.
 
 ## Develop
 

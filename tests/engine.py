@@ -73,8 +73,13 @@ class Engine:
 
     def published(self) -> list[Path]:
         """List every dataset or staging folder left on disk."""
-        folders = [self.root / "datasets", self.root / "staging"]
-        return [path for folder in folders for path in folder.iterdir()]
+        staged = (self.root / "staging").glob("*/*")
+        return [*(self.root / "datasets").iterdir(), *staged]
+
+    def close(self) -> None:
+        """Close the workspace as the engine does when it stops."""
+        self.metadata.close()
+        self.storage.close()
 
 
 def open_engine(root: Path, registry: OperationRegistry | None = None) -> Engine:

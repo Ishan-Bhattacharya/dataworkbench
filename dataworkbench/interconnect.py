@@ -7,13 +7,16 @@ from pydantic import ValidationError
 from dataworkbench.contracts import (
     EffectType,
     ErrorCode,
+    ExecutionMode,
     OperationError,
     OperationFailedError,
     OperationRequest,
     OperationResult,
+    RequestSource,
     ResultStatus,
 )
 from dataworkbench.metadata import MetadataStore, VersionRecord
+from dataworkbench.previews import PreviewStore
 from dataworkbench.registry import ExecutionContext, OperationRegistry
 from dataworkbench.storage import Storage
 
@@ -41,6 +44,23 @@ def failed(request: OperationRequest, error: OperationError) -> OperationResult:
     )
 
 
+def enforce_policy(request: OperationRequest, effect: EffectType) -> None:
+    """Require a preview before a change, and a person to approve it."""
+    runs_directly = request.execution_mode is ExecutionMode.EXECUTE
+    if runs_directly == (effect is EffectType.MODIFY):
+        raise OperationFailedError(
+            ErrorCode.INVALID_MODE,
+            "Changes must be previewed and then committed; other operations run"
+            " directly.",
+        )
+    commits = request.execution_mode is ExecutionMode.COMMIT
+    changes_dataset = commits or effect is EffectType.RESTORE
+    if changes_dataset and request.source is not RequestSource.GUI:
+        raise OperationFailedError(
+            ErrorCode.APPROVAL_REQUIRED, "Only the user can change the dataset."
+        )
+
+
 class Interconnect:
     """Resolves, validates and runs operation requests."""
 
@@ -52,6 +72,7 @@ class Interconnect:
         self._registry = registry
         self._storage = storage
         self._metadata = metadata
+        self._previews = PreviewStore(storage)
 
     def submit(self, request: OperationRequest) -> OperationResult:
         """Run a request and always return a typed result."""
@@ -74,9 +95,12 @@ class Interconnect:
                 ErrorCode.WORKSPACE_NOT_FOUND, "That workspace is not open."
             )
         operation = self._registry.get(request.operation_id)
+        enforce_policy(request, operation.effect)
         target = self._resolve(request, operation.effect)
         outcome = operation.execute(
-            ExecutionContext(request, self._storage, self._metadata, target)
+            ExecutionContext(
+                request, self._storage, self._metadata, self._previews, target
+            )
         )
         return OperationResult(
             request_id=request.request_id,
@@ -84,6 +108,8 @@ class Interconnect:
             dataset_id=outcome.dataset_id,
             input_version=request.input_version,
             output_version=outcome.output_version,
+            preview_id=outcome.preview_id,
+            warnings=list(outcome.warnings),
             data=outcome.data,
         )
 

@@ -9,7 +9,8 @@ from alembic.migration import MigrationContext
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
-from dataworkbench.metadata import Base, SourceRecord, VersionRecord
+from dataworkbench.metadata import SourceRecord, VersionRecord
+from dataworkbench.tables import Base
 from tests.engine import Engine, open_engine
 
 
@@ -21,7 +22,7 @@ def test_a_workspace_reopens_with_its_datasets(engine: Engine, tmp_path: Path) -
     reopened = open_engine(engine.root)
     assert reopened.metadata.workspace_id == engine.metadata.workspace_id
     assert reopened.page(dataset_id).rows == [[1]]
-    reopened.metadata.close()
+    reopened.close()
 
 
 def test_migrations_build_the_schema_the_code_expects(engine: Engine) -> None:

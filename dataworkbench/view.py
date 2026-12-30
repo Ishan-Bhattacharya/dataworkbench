@@ -255,3 +255,12 @@ def visible_row_ids(
             nulls_last=True,
         )
     return frame.select(ROW_ID).collect().get_column(ROW_ID)
+
+
+def rows_by_id(
+    frame: pl.LazyFrame, row_ids: pl.Series, names: list[str]
+) -> pl.DataFrame:
+    """Load only the given rows, in the given order."""
+    wanted = pl.col(ROW_ID).is_in(row_ids.implode())
+    found = frame.filter(wanted).select(cs.by_name(ROW_ID, *names)).collect()
+    return row_ids.to_frame().join(found, on=ROW_ID, how="left", maintain_order="left")
