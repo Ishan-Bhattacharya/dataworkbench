@@ -7,6 +7,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
+ROW_ID = "__row_id"
+
 
 def flush_to_disk(path: Path) -> None:
     """Force a written file out of the operating system's cache."""

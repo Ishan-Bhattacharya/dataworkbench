@@ -14,8 +14,9 @@ from dataworkbench.contracts import (
     OperationFailedError,
 )
 from dataworkbench.json_values import to_json
-from dataworkbench.operations.import_dataset import ROW_ID
 from dataworkbench.registry import ExecutionContext, OperationDefinition, Outcome
+from dataworkbench.storage import ROW_ID
+from dataworkbench.view import Filter, SortKey, visible_row_ids
 
 MAX_PAGE_ROWS = 1000
 
@@ -29,17 +30,20 @@ def distinct(names: list[str]) -> list[str]:
 
 
 class ReadPageParameters(Contract):
-    """Which rows and columns to read."""
+    """Which rows and columns to read. Every filter must match."""
 
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=100, ge=1, le=MAX_PAGE_ROWS)
     columns: Annotated[list[str], AfterValidator(distinct)] | None = None
+    filters: list[Filter] = Field(default_factory=list[Filter])
+    sort: list[SortKey] = Field(default_factory=list[SortKey])
 
 
 class PageData(Contract):
     """One page of rows, with cells in column order."""
 
     total_rows: int
+    matching_rows: int
     columns: list[ColumnInfo]
     row_ids: list[int]
     rows: list[list[JsonValue]]
@@ -59,26 +63,33 @@ def select_columns(
     return [available[name] for name in names]
 
 
+def fetch(frame: pl.LazyFrame, row_ids: pl.Series, names: list[str]) -> pl.DataFrame:
+    """Load only the given rows, in the given order."""
+    wanted = pl.col(ROW_ID).is_in(row_ids.implode())
+    found = frame.filter(wanted).select(cs.by_name(ROW_ID, *names)).collect()
+    return row_ids.to_frame().join(found, on=ROW_ID, how="left", maintain_order="left")
+
+
 def read_page(context: ExecutionContext, parameters: ReadPageParameters) -> Outcome:
-    """Read only the requested slice from disk."""
+    """Order the matching row identifiers, then load one page of cells."""
     version = context.require_target()
     available = {column.name: column for column in version.columns}
     columns = select_columns(available, parameters.columns)
+    used = [item.column for item in (*parameters.filters, *parameters.sort)]
+    _ = select_columns(available, used)
     names = [column.name for column in columns]
     path = context.storage.version_path(version.dataset_id, version.number)
-    frame = (
-        pl
-        .scan_parquet(path)
-        .select(cs.by_name(ROW_ID, *names))
-        .slice(parameters.offset, parameters.limit)
-        .collect()
-    )
-    positions = [frame.get_column_index(name) for name in names]
+    source = pl.scan_parquet(path)
+    row_ids = visible_row_ids(source, parameters.filters, parameters.sort)
+    page_ids = row_ids.slice(parameters.offset, parameters.limit)
+    cells = fetch(source, page_ids, names)
+    positions = [cells.get_column_index(name) for name in names]
     page = PageData(
         total_rows=version.row_count,
+        matching_rows=len(row_ids),
         columns=columns,
-        row_ids=frame.get_column(ROW_ID).to_list(),
-        rows=[[to_json(row[at]) for at in positions] for row in frame.iter_rows()],
+        row_ids=page_ids.to_list(),
+        rows=[[to_json(row[at]) for at in positions] for row in cells.iter_rows()],
     )
     return Outcome(page.model_dump(mode="json"), version.dataset_id)
 

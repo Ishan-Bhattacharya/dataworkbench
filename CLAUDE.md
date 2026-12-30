@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status: local engine started
 
-`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves pages of rows. There is no desktop shell, frontend, worker pool or AI code yet.
+`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves filtered, sorted pages of rows. There is no desktop shell, frontend, worker pool or AI code yet.
 
 ```bash
 DATAWORKBENCH_TOKEN=choose-a-token uv run python -m dataworkbench --workspace ./workspace
@@ -19,6 +19,8 @@ uv run pytest tests/test_read_page.py --no-cov
 ```
 
 The first starts the engine on `127.0.0.1:8765`. The second runs every test and fails under 90% coverage. The third runs one file.
+
+Page reads order row IDs first and then fetch only the visible rows (`view.py`, `operations/read_page.py`); sorting whole rows takes over a second per page at 1M rows. Refer to columns with `cs.by_name`, not `pl.col`, which treats names such as `*` as patterns.
 
 To add an operation, create a module in `dataworkbench/operations/` with a parameter model, a handler and an `OperationDefinition`, and list it in `operations/__init__.py`. To change a metadata table, edit `metadata.py` and add a revision in `migrations/versions/`; a test fails if they differ.
 

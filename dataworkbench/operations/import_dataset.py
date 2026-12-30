@@ -17,9 +17,8 @@ from dataworkbench.contracts import (
 from dataworkbench.delimited import scan_delimited
 from dataworkbench.metadata import SourceRecord, VersionRecord
 from dataworkbench.registry import ExecutionContext, OperationDefinition, Outcome
-from dataworkbench.storage import sha256
+from dataworkbench.storage import ROW_ID, sha256
 
-ROW_ID = "__row_id"
 FIRST_VERSION = 1
 SEPARATORS = {".csv": ",", ".tsv": "\t"}
 FORMATS = {*SEPARATORS, ".parquet"}
