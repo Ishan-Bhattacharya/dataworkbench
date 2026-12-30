@@ -44,6 +44,8 @@ Operations that write a file for the user take a `Destination` and write through
 
 `scripts/package_engine.sh` turns the engine into `target/engine` with PyInstaller, and `scripts/package_app.sh <deb|nsis|dmg>` puts it in an installer. PyInstaller cannot see a module loaded by name, so everything under `dataworkbench` is collected; a library loaded by name must be added there. `tests/test_packaged_engine.py` runs the engine as a separate program, from source by default or the one named by `DATAWORKBENCH_ENGINE`; extend it when an operation uses a new library. `.github/workflows/installers.yml` runs on tags `v*` (draft release) and `try-<linux|windows|mac>-<n>` (test build).
 
+Two Windows traps in the engine: workers must not inherit the pipe that `private_input()` (`__main__.py`) reads, or SciPy never finishes loading in them; and a worker killed while starting leaves its pipe open, so `jobs.py` also waits for the process itself.
+
 To add an operation, create a module in `dataworkbench/operations/` with a parameter model, a handler and an `OperationDefinition`, and list it in `operations/__init__.py`. To change a metadata table, edit `tables.py` and add a revision in `migrations/versions/`; a test fails if they differ.
 
 The WebView has one Tauri command, `submit` (`src-tauri/src/main.rs`). The shell adds the token, workspace and `source: "gui"`, so the page never sees the token and cannot claim another source. A development build starts the engine from this source tree's `.venv`, a release build starts the packaged one from its resource folder (`engine.rs`), both with `--managed`: the engine prints its port and stops when its standard input closes.
