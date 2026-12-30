@@ -1,5 +1,6 @@
 //! Starts the Python engine and relays requests to it.
 
+use std::env::consts::EXE_EXTENSION;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -78,16 +79,34 @@ fn read_body(mut response: Response<Body>) -> Result<String, String> {
 }
 
 /// Returns a command that runs the engine from this source tree.
-pub fn project_python() -> Command {
+pub fn project_engine() -> Command {
     let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
     let mut python = root.join(".venv/bin/python");
     if cfg!(windows) {
         python = root.join(".venv/Scripts/python.exe");
     }
     let mut command = Command::new(python);
-    command.current_dir(root);
+    command.current_dir(root).args(["-m", "dataworkbench"]);
     command
 }
+
+/// Returns a command that runs the engine installed with the app.
+pub fn packaged_engine(folder: &Path) -> Command {
+    let program = folder.join("engine").with_extension(EXE_EXTENSION);
+    let mut command = Command::new(program);
+    hide_console(&mut command);
+    command
+}
+
+#[cfg(windows)]
+fn hide_console(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+const fn hide_console(_command: &mut Command) {}
 
 impl Connection {
     fn new(port: u16, token: &str) -> Self {
@@ -127,11 +146,11 @@ impl Connection {
 
 impl Engine {
     /// Starts the engine and waits until it answers.
-    pub fn start(mut python: Command, workspace: &Path, log: Stdio) -> Result<Self, String> {
+    pub fn start(mut command: Command, workspace: &Path, log: Stdio) -> Result<Self, String> {
         let failed = |error: io::Error| format!("The engine could not start: {error}.");
         let token = random_hex().map_err(failed)?;
-        let mut process = python
-            .args(["-m", "dataworkbench", "--managed", "--port", "0"])
+        let mut process = command
+            .args(["--managed", "--port", "0"])
             .arg("--workspace")
             .arg(workspace)
             .env("DATAWORKBENCH_TOKEN", &token)
@@ -203,7 +222,7 @@ mod tests {
         let source = folder.path().join("a.csv");
         std::fs::write(&source, "a,b\n0.1,9007199254740993\n").unwrap();
         let workspace = folder.path().join("workspace");
-        let engine = Engine::start(project_python(), &workspace, Stdio::null()).unwrap();
+        let engine = Engine::start(project_engine(), &workspace, Stdio::null()).unwrap();
         let imported = submit(
             &engine,
             json!({"operationId": "dataset.import", "parameters": {"path": source}}),
@@ -212,7 +231,7 @@ mod tests {
         let status = engine.process.lock().unwrap().try_wait().unwrap();
         assert!(status.unwrap().success());
 
-        let reopened = Engine::start(project_python(), &workspace, Stdio::null()).unwrap();
+        let reopened = Engine::start(project_engine(), &workspace, Stdio::null()).unwrap();
         let page = submit(
             &reopened,
             json!({
@@ -235,6 +254,17 @@ mod tests {
     #[test]
     fn a_missing_engine_is_reported() {
         let command = Command::new("no-such-python");
+        let error = Engine::start(command, Path::new("unused"), Stdio::null()).err();
+        assert!(error.unwrap().starts_with("The engine could not start"));
+    }
+
+    #[test]
+    fn a_missing_packaged_engine_is_reported() {
+        let folder = tempfile::tempdir().unwrap();
+        let command = packaged_engine(folder.path());
+        let program = PathBuf::from(command.get_program());
+        assert_eq!(program.parent(), Some(folder.path()));
+        assert_eq!(program.file_stem().unwrap(), "engine");
         let error = Engine::start(command, Path::new("unused"), Stdio::null()).err();
         assert!(error.unwrap().starts_with("The engine could not start"));
     }
