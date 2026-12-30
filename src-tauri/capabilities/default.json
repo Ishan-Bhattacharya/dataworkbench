@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window may open the system file picker.",
+  "description": "The main window may ask which file to open or save.",
   "windows": ["main"],
-  "permissions": ["dialog:allow-open"]
+  "permissions": ["dialog:allow-open", "dialog:allow-save"]
 }

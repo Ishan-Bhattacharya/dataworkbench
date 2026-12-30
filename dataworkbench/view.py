@@ -241,20 +241,28 @@ def matching(frame: pl.LazyFrame, filters: Sequence[Filter]) -> pl.LazyFrame:
     return frame.filter(*conditions)
 
 
+def in_display_order(
+    frame: pl.LazyFrame, filters: Sequence[Filter], sort: Sequence[SortKey]
+) -> pl.LazyFrame:
+    """Keep the matching rows, ordered as the grid shows them."""
+    schema = frame.collect_schema()
+    found = matching(frame, filters)
+    if not sort:
+        return found
+    return found.sort(
+        *(sort_expression(key, schema[key.column]) for key in sort),
+        ROW_ID,
+        descending=[*(key.descending for key in sort), False],
+        nulls_last=True,
+    )
+
+
 def visible_row_ids(
     frame: pl.LazyFrame, filters: Sequence[Filter], sort: Sequence[SortKey]
 ) -> pl.Series:
     """Return the identifiers of matching rows in display order."""
-    schema = frame.collect_schema()
-    frame = matching(frame, filters)
-    if sort:
-        frame = frame.sort(
-            *(sort_expression(key, schema[key.column]) for key in sort),
-            ROW_ID,
-            descending=[*(key.descending for key in sort), False],
-            nulls_last=True,
-        )
-    return frame.select(ROW_ID).collect().get_column(ROW_ID)
+    ordered = in_display_order(frame, filters, sort)
+    return ordered.select(ROW_ID).collect().get_column(ROW_ID)
 
 
 def rows_by_id(

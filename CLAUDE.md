@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status: engine and first screen
 
-`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves filtered, sorted pages of rows, column profiles and charts. Cleaning operations change a dataset through preview, commit and undo. `src-tauri/` is the Rust shell and `src/` the React interface: import, grid, filter, sort, column profile, basic charts, and cleaning with undo. Imports and cleaning previews run as background jobs that can be cancelled. There are no pipelines, installers or AI code yet.
+`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves filtered, sorted pages of rows, column profiles and charts. Cleaning operations change a dataset through preview, commit and undo. `src-tauri/` is the Rust shell and `src/` the React interface: import, grid, filter, sort, column profile, charts that can be saved, exported as images and used to select rows, data export, and cleaning with undo. Imports and cleaning previews run as background jobs that can be cancelled. There are no pipelines, installers or AI code yet.
 
 ```bash
 pnpm app
@@ -32,15 +32,19 @@ These start the engine alone on `127.0.0.1:8765`, run every Python test (failing
 
 Page reads order row IDs first and then fetch only the visible rows (`view.py`, `operations/read_page.py`); sorting whole rows takes over a second per page at 1M rows. Refer to columns with `cs.by_name`, not `pl.col`, which treats names such as `*` as patterns.
 
-Operations that change data are defined with `modification()` (`changes.py`) from a function that returns a `Change`; it supplies preview, commit and discard. The Interconnect refuses a commit, undo or redo whose source is not `gui`. A conversion or fill must never round or drop a value without an error or a warning.
+Operations that change data are defined with `modification()` (`changes.py`) from a function that returns a `Change`; it supplies preview, commit and discard. The Interconnect refuses a commit, undo, redo, cancel or file write whose source is not `gui`. A conversion or fill must never round or drop a value without an error or a warning.
 
 Heavy work goes through `context.jobs.run()` (`jobs.py`), which runs it in a worker process, two at a time, and kills the process to cancel. The work must be a module-level function (or a `partial` of one) that only writes staged files; publishing files and writing metadata stay in the engine process, so a killed worker cannot damage a dataset. Report a fraction only when it is really known. A cancelled request fails with `cancelled`, which the interface does not show as an error. In `src/`, give a mutation that runs a job `mutationKey: JOB_KEY`, or the job strip will not poll for it.
+
+Operations that write a file for the user take a `Destination` and write through `written()` (`files.py`), which replaces the target only when the file is complete. An existing file is replaced only with `replace: true`, which `saveFile.ts` sends only when the save dialog itself asked about that exact name.
+
+`dataset.chart_rows` recalculates the chart to find the rows behind chosen marks and fails with `chart_changed` if they no longer match. The grid scrolls with `nextScroll` (`grid/scroll.ts`), not Glide's `scrollTo`, which misses the row in grids taller than the browser's 33.5 million pixel limit (about 987,000 rows).
 
 To add an operation, create a module in `dataworkbench/operations/` with a parameter model, a handler and an `OperationDefinition`, and list it in `operations/__init__.py`. To change a metadata table, edit `tables.py` and add a revision in `migrations/versions/`; a test fails if they differ.
 
 The WebView has one Tauri command, `submit` (`src-tauri/src/main.rs`). The shell adds the token, workspace and `source: "gui"`, so the page never sees the token and cannot claim another source. The shell starts the engine from this source tree's `.venv` with `--managed`: the engine prints its port and stops when its standard input closes.
 
-In `src/`, call the engine only through `run()` (`engine/client.ts`) and the hooks in `engine/queries.ts`; `workspace/store.ts` holds what is selected. Rows load in blocks of 200 as they scroll into view. Never round a whole number on screen (`format.ts`). The engine calculates every chart (`operations/chart.py`) and reports each limit as a warning; `chart/figure.ts` only draws. Plotly's toolbar is an explicit list in `chart/Plot.tsx` because its default one uploads charts to Plotly's cloud, and Plotly reads labels as HTML, so escape data. React stays on 18 because Glide Data Grid does not support 19. Theme colours must not reuse Tailwind size names such as `base`.
+In `src/`, call the engine only through `run()` (`engine/client.ts`) and the hooks in `engine/queries.ts`; `workspace/store.ts` holds what is selected. Rows load in blocks of 200 as they scroll into view. Never round a whole number on screen (`format.ts`). The engine calculates every chart (`operations/chart.py`) and reports each limit as a warning; `chart/figure.ts` only draws. Plotly's toolbar is an explicit list in `chart/Plot.tsx` because its default one uploads charts to Plotly's cloud, and Plotly reads labels as HTML, so escape data. React stays on 18 because Glide Data Grid does not support 19. Plotly also sends `plotly_selected` after a redraw; only events with `range` or `lassoPoints` come from the user (`chart/Plot.tsx`). Theme colours must not reuse Tailwind size names such as `base`.
 
 After every file edit, `uv run ruff check . && uv run mypy .` must pass. `.claude/settings.json` runs it for edit tools; run it yourself after editing through the shell.
 

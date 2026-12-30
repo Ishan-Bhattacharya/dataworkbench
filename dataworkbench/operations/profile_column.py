@@ -73,6 +73,15 @@ def extent(numbers: pl.Series) -> tuple[float, float]:
     return low, high
 
 
+def bin_position(numbers: pl.Expr, limits: tuple[float, float]) -> pl.Expr:
+    """Find the bar that each value falls in: the only one if all are equal."""
+    low, high = limits
+    width = (high - low) / BINS
+    if width == 0:
+        return numbers.is_null().cast(pl.Int64)
+    return ((numbers - low) / width).floor().clip(0, BINS - 1).cast(pl.Int64)
+
+
 def histogram(
     values: pl.Series, limits: tuple[float, float] | None = None
 ) -> list[Bin]:
@@ -86,8 +95,8 @@ def histogram(
         return [Bin(start=low, end=high, count=len(finite))]
     if not math.isfinite(width):
         return []
-    position = ((pl.col(VALUE) - low) / width).floor().clip(0, BINS - 1)
-    found = finite.to_frame(VALUE).group_by(position.cast(pl.Int64)).len()
+    position = bin_position(pl.col(VALUE), (low, high))
+    found = finite.to_frame(VALUE).group_by(position).len()
     counts = dict(found.iter_rows())
     edges = [low + width * index for index in range(BINS)] + [high]
     return [

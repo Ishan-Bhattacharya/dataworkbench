@@ -1,12 +1,19 @@
 """Every operation the engine offers."""
 
 from dataworkbench.operations.chart import CHART
+from dataworkbench.operations.chart_rows import CHART_ROWS
 from dataworkbench.operations.clean import CHANGE_TYPE, FILL_BLANKS, REMOVE_DUPLICATES
+from dataworkbench.operations.export import EXPORT_IMAGE, EXPORT_ROWS
 from dataworkbench.operations.import_dataset import IMPORT_DATASET
 from dataworkbench.operations.jobs import CANCEL_JOB, LIST_JOBS
 from dataworkbench.operations.list_datasets import LIST_DATASETS
 from dataworkbench.operations.profile_column import PROFILE_COLUMN
 from dataworkbench.operations.read_page import READ_PAGE
+from dataworkbench.operations.saved_charts import (
+    DELETE_CHART,
+    LIST_CHARTS,
+    SAVE_CHART,
+)
 from dataworkbench.operations.versions import HISTORY, REDO, UNDO
 from dataworkbench.registry import OperationRegistry
 
@@ -19,6 +26,12 @@ def build_registry() -> OperationRegistry:
         READ_PAGE,
         PROFILE_COLUMN,
         CHART,
+        CHART_ROWS,
+        SAVE_CHART,
+        LIST_CHARTS,
+        DELETE_CHART,
+        EXPORT_ROWS,
+        EXPORT_IMAGE,
         FILL_BLANKS,
         REMOVE_DUPLICATES,
         CHANGE_TYPE,

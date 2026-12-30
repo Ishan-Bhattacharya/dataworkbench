@@ -62,6 +62,12 @@ def test_operations_are_discoverable(client: TestClient) -> None:
         "dataset.read_page": "read",
         "dataset.profile_column": "read",
         "dataset.chart": "read",
+        "dataset.chart_rows": "read",
+        "dataset.export": "write",
+        "chart.save": "write",
+        "chart.list": "read",
+        "chart.delete": "write",
+        "chart.export_image": "write",
         "clean.fill_blanks": "modify",
         "clean.remove_duplicates": "modify",
         "clean.change_type": "modify",
@@ -126,24 +132,24 @@ def test_the_engine_listens_only_on_loopback(
 
 def test_a_managed_engine_reports_its_port_and_stops_with_its_parent(
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
     """Closing standard input is enough, so a crashed desktop leaves nothing."""
     reader, writer = os.pipe()
+    printed, output = os.pipe()
     statuses: list[int] = []
 
     def use_then_close() -> None:
-        printed = ""
-        while not printed:
-            printed = capsys.readouterr().out
-        address = f"http://127.0.0.1:{int(printed)}/health"
+        with os.fdopen(printed) as lines:
+            port = int(lines.readline())
+        address = f"http://127.0.0.1:{port}/health"
         statuses.append(httpx2.get(address, headers=HEADERS).status_code)
         os.close(writer)
 
     monkeypatch.setenv(ACCESS_VARIABLE, "example")
-    with os.fdopen(reader) as stdin:
+    with os.fdopen(reader) as stdin, os.fdopen(output, "w") as stdout:
         monkeypatch.setattr(sys, "stdin", stdin)
+        monkeypatch.setattr(sys, "stdout", stdout)
         parent = Thread(target=use_then_close)
         parent.start()
         main(["--workspace", str(tmp_path / "workspace"), "--port", "0", "--managed"])

@@ -22,6 +22,7 @@ class Storage:
     def __init__(self, root: Path) -> None:
         """Create the workspace folders when they do not exist."""
         super().__init__()
+        self._root = root.resolve()
         self.metadata_path = root / "metadata.sqlite"
         self._datasets = root / "datasets"
         self._datasets.mkdir(parents=True, exist_ok=True)
@@ -32,6 +33,10 @@ class Storage:
     def close(self) -> None:
         """Delete unpublished files, including open previews."""
         shutil.rmtree(self._staging, ignore_errors=True)
+
+    def owns(self, path: Path) -> bool:
+        """Tell whether a path lies inside the workspace folder."""
+        return path.resolve().is_relative_to(self._root)
 
     def version_path(self, dataset_id: str, number: int) -> Path:
         """Return where a published dataset version lives."""

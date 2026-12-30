@@ -2,9 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { Upload } from "lucide-react";
 import type { ReactElement } from "react";
 
-import { describeError } from "../engine/client";
-import { useImport } from "../engine/queries";
-import { useWorkspace } from "./store";
+import { reportFailure, useImport } from "../engine/queries";
 
 const FORMATS = [
   {
@@ -14,7 +12,6 @@ const FORMATS = [
 ];
 
 export function ImportButton(): ReactElement {
-  const { report } = useWorkspace();
   const { mutate } = useImport();
   async function pick(): Promise<void> {
     const path = await open({ multiple: false, filters: FORMATS });
@@ -22,11 +19,8 @@ export function ImportButton(): ReactElement {
       mutate(path);
     }
   }
-  function fail(error: unknown): void {
-    report(describeError(error));
-  }
   function start(): void {
-    pick().catch(fail);
+    pick().catch(reportFailure);
   }
   return (
     <button type="button" className="button button-primary" onClick={start}>

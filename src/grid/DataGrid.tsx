@@ -13,10 +13,19 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { describeError } from "../engine/client";
 import type { Json, PageData } from "../engine/contracts";
-import { BLOCK_ROWS, pageOptions, useFirstPage, type View } from "../engine/queries";
+import {
+  BLOCK_ROWS,
+  pageOptions,
+  useFirstPage,
+  useSelection,
+  type View,
+} from "../engine/queries";
 import { plural } from "../format";
 import { useWorkspace } from "../workspace/store";
 import { blocksFor, toCell, toColumns } from "./cells";
+import { nextScroll, ROW_HEIGHT } from "./scroll";
+import { isSelected } from "./selection";
+import { SelectedRows } from "./SelectedRows";
 
 const SETTLE_MS = 50;
 const NOTHING: GridSelection = {
@@ -43,12 +52,22 @@ const THEME: Partial<Theme> = {
   fontFamily: "Inter, system-ui, sans-serif",
 };
 
+const HIGHLIGHT: Partial<Theme> = { bgCell: "#37346b", bgCellMedium: "#37346b" };
+
 function pickedColumn(selection: GridSelection): number | undefined {
   return selection.columns.first() ?? selection.current?.cell[0];
 }
 
 export function DataGrid({ view }: { view: View }): ReactElement {
-  const { selectColumn } = useWorkspace();
+  const { selectColumn, pick } = useWorkspace();
+  let current = pick;
+  if (pick?.drawn.target.version !== view.target.version) {
+    current = null;
+  }
+  const { data: chosen = null } = useSelection(view, current);
+  const frame = useRef<HTMLDivElement>(null);
+  const visible = useRef({ y: 0, height: 0, scrollTop: 0 });
+  const sought = useRef<number | null>(null);
   const first = useFirstPage(view);
   const [blocks, setBlocks] = useState([0]);
   const [widths, setWidths] = useState(new Map<string, number>());
@@ -94,10 +113,40 @@ export function DataGrid({ view }: { view: View }): ReactElement {
   function getCell(item: Item): GridCell {
     return toCell(valueAt(item), columns[item[0]]?.dtype ?? "");
   }
+  function highlight(row: number): Partial<Theme> | undefined {
+    if (chosen !== null && isSelected(chosen, row)) {
+      return HIGHLIGHT;
+    }
+    return undefined;
+  }
+  function seek(): void {
+    const scroller = frame.current?.querySelector(".dvn-scroller");
+    if (sought.current === null || !scroller) {
+      return;
+    }
+    const next = nextScroll(sought.current, matching, visible.current, scroller);
+    if (next === null) {
+      sought.current = null;
+      return;
+    }
+    scroller.scrollTop = next;
+  }
+  function show(row: number): void {
+    sought.current = row;
+    seek();
+  }
+  let selected: ReactElement | null = null;
+  if (chosen !== null) {
+    selected = <SelectedRows selection={chosen} show={show} />;
+  }
   function scrolled(range: Rectangle): void {
     function load(): void {
       setBlocks(blocksFor(range.y, range.height));
     }
+    const { y, height } = range;
+    const scroller = frame.current?.querySelector(".dvn-scroller");
+    visible.current = { y, height, scrollTop: scroller?.scrollTop ?? 0 };
+    seek();
     cancelTimer();
     timer.current = window.setTimeout(load, SETTLE_MS);
   }
@@ -114,14 +163,16 @@ export function DataGrid({ view }: { view: View }): ReactElement {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="min-h-0 flex-1">
+      <div ref={frame} className="min-h-0 flex-1">
         <DataEditor
+          rowHeight={ROW_HEIGHT}
           width="100%"
           height="100%"
           theme={THEME}
           columns={toColumns(columns, view.sort, widths)}
           rows={matching}
           getCellContent={getCell}
+          getRowThemeOverride={highlight}
           rowMarkers="number"
           rowSelect="none"
           columnSelect="single"
@@ -134,6 +185,7 @@ export function DataGrid({ view }: { view: View }): ReactElement {
           smoothScrollY
         />
       </div>
+      {selected}
       <p className="border-t border-line px-3 py-1.5 text-muted" role="status">
         {matching.toLocaleString("en-US")} of {plural(total, "row")} ·{" "}
         {plural(columns.length, "column")} · version {view.target.version}

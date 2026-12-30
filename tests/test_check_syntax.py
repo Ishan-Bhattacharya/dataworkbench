@@ -69,7 +69,7 @@ def test_allows_declarations(tmp_path: Path, source: str) -> None:
     assert check(tmp_path) == []
 
 
-@pytest.mark.parametrize("folder", [".venv","node_modules", "databench-dev"])
+@pytest.mark.parametrize("folder", [".venv", "node_modules", "databench-dev"])
 def test_skips_vendored_folders(tmp_path: Path, folder: str) -> None:
     """Third-party and hidden folders are not checked."""
     (tmp_path / folder).mkdir()

@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey
+from sqlalchemy import DateTime, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -73,4 +73,17 @@ class OperationRow(Base):
     parameters_json: Mapped[str]
     dataset_id: Mapped[str] = mapped_column(ForeignKey("dataset.id"))
     output_version: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(), default=now)
+
+
+class ChartRow(Base):
+    """One saved chart of a dataset, whatever its version."""
+
+    __tablename__ = "chart"
+    __table_args__ = (UniqueConstraint("dataset_id", "name"),)
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    dataset_id: Mapped[str] = mapped_column(ForeignKey("dataset.id"))
+    name: Mapped[str]
+    parameters_json: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(DateTime(), default=now)

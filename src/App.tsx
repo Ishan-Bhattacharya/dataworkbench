@@ -20,24 +20,62 @@ function Notice({ title, detail }: { title: string; detail: string }): ReactElem
   );
 }
 
-function Problem(): ReactElement | null {
-  const { problem, report } = useWorkspace();
-  if (problem === null) {
-    return null;
-  }
-  function dismiss(): void {
-    report(null);
-  }
+function Banner({
+  role,
+  style,
+  text,
+  dismiss,
+}: {
+  role: "alert" | "status";
+  style: string;
+  text: string;
+  dismiss: () => void;
+}): ReactElement {
   return (
-    <div
-      role="alert"
-      className="flex items-start gap-3 border-b border-danger/40 bg-danger/15 px-3 py-2"
-    >
-      <p className="flex-1 select-text">{problem}</p>
+    <div role={role} className={`flex items-start gap-3 border-b px-3 py-2 ${style}`}>
+      <p className="flex-1 select-text">{text}</p>
       <button type="button" aria-label="Dismiss" onClick={dismiss}>
         <X size={16} />
       </button>
     </div>
+  );
+}
+
+function Banners(): ReactElement {
+  const { problem, report, notice, announce } = useWorkspace();
+  function dismissProblem(): void {
+    report(null);
+  }
+  function dismissNotice(): void {
+    announce(null);
+  }
+  let failure: ReactElement | null = null;
+  if (problem !== null) {
+    failure = (
+      <Banner
+        role="alert"
+        style="border-danger/40 bg-danger/15"
+        text={problem}
+        dismiss={dismissProblem}
+      />
+    );
+  }
+  let success: ReactElement | null = null;
+  if (notice !== null) {
+    success = (
+      <Banner
+        role="status"
+        style="border-line bg-raised"
+        text={notice}
+        dismiss={dismissNotice}
+      />
+    );
+  }
+  return (
+    <>
+      {failure}
+      {success}
+    </>
   );
 }
 
@@ -59,7 +97,7 @@ function Workspace({ datasets }: { datasets: DatasetSummary[] }): ReactElement {
   return (
     <div className="flex h-full flex-col">
       <Toolbar dataset={dataset} />
-      <Problem />
+      <Banners />
       <Group orientation="horizontal" className="min-h-0 flex-1">
         <Panel defaultSize="18" minSize="12">
           <Sidebar datasets={datasets} />

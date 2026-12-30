@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+import polars as pl
 from pydantic import JsonValue
 
 from dataworkbench.contracts import (
@@ -63,6 +64,12 @@ class Engine:
         assert result.error is None
         assert result.dataset_id is not None
         return result.dataset_id
+
+    def load_table(self, folder: Path, table: pl.DataFrame) -> str:
+        """Import a table by way of a file in a folder."""
+        source = folder / "table.parquet"
+        table.write_parquet(source)
+        return self.load_id(source)
 
     def read(self, dataset_id: str, **parameters: JsonValue) -> OperationResult:
         """Submit a page read of the first version."""

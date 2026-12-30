@@ -28,17 +28,10 @@ ORDERS = pl.DataFrame({
 })
 
 
-def add(engine: Engine, folder: Path, table: pl.DataFrame) -> str:
-    """Import a table."""
-    source = folder / "table.parquet"
-    table.write_parquet(source)
-    return engine.load_id(source)
-
-
 @pytest.fixture
 def orders(engine: Engine, tmp_path: Path) -> str:
     """Import the example table."""
-    return add(engine, tmp_path, ORDERS)
+    return engine.load_table(tmp_path, ORDERS)
 
 
 def submit(
@@ -116,7 +109,7 @@ def test_large_totals_stay_exact(engine: Engine, orders: str) -> None:
 def test_only_the_largest_categories_are_kept(engine: Engine, tmp_path: Path) -> None:
     """The panel says how many categories are missing."""
     names = [f"c{index:02}" for index in range(40) for _ in range(index + 1)]
-    dataset = add(engine, tmp_path, pl.DataFrame({"name": names}))
+    dataset = engine.load_table(tmp_path, pl.DataFrame({"name": names}))
     chart, notes = draw(engine, dataset, kind="bar", x="name", measure="count")
     assert chart.categories == [f"c{index:02}" for index in range(39, 9, -1)]
     assert chart.plotted_rows == sum(range(11, 41))
@@ -138,7 +131,7 @@ def test_rare_colours_are_grouped(engine: Engine, tmp_path: Path) -> None:
     """The grouped series is distinct from a real value called Other."""
     colours = ["Other", *"abcdefg"] * 2 + ["y", "z"]
     table = pl.DataFrame({"x": ["one"] * 18, "colour": colours})
-    dataset = add(engine, tmp_path, table)
+    dataset = engine.load_table(tmp_path, table)
     chart, notes = draw(
         engine, dataset, kind="bar", x="x", measure="count", color="colour"
     )
@@ -160,7 +153,7 @@ def test_lines_follow_time(engine: Engine, orders: str) -> None:
 def test_long_time_lines_use_wider_intervals(engine: Engine, tmp_path: Path) -> None:
     """Ten years of days become weeks or months, and no row is lost."""
     days = [date(2014, 1, 1) + timedelta(days=day) for day in range(3650)]
-    dataset = add(engine, tmp_path, pl.DataFrame({"day": days}))
+    dataset = engine.load_table(tmp_path, pl.DataFrame({"day": days}))
     chart, notes = draw(engine, dataset, kind="line", x="day", measure="count")
     assert chart.series[0].x[1] == "2014-02-01"
     assert chart.series[0].y[:2] == [31, 28]
@@ -173,7 +166,7 @@ def test_zoned_moments_are_grouped(engine: Engine, tmp_path: Path) -> None:
     start = datetime(2024, 1, 1, tzinfo=UTC)
     moments = [start + timedelta(seconds=step) for step in range(2000)]
     column = pl.Series(moments).dt.convert_time_zone("Asia/Kolkata")
-    dataset = add(engine, tmp_path, pl.DataFrame({"at": column}))
+    dataset = engine.load_table(tmp_path, pl.DataFrame({"at": column}))
     chart, notes = draw(engine, dataset, kind="line", x="at", measure="count")
     assert chart.series[0].x[0] == "2024-01-01T05:30:00+05:30"
     assert "intervals of 10 seconds" in notes
@@ -181,7 +174,7 @@ def test_zoned_moments_are_grouped(engine: Engine, tmp_path: Path) -> None:
 
 def test_long_number_lines_use_round_intervals(engine: Engine, tmp_path: Path) -> None:
     """Whole numbers are grouped by a step of 1, 2 or 5 times a power of ten."""
-    dataset = add(engine, tmp_path, pl.DataFrame({"x": range(1001)}))
+    dataset = engine.load_table(tmp_path, pl.DataFrame({"x": range(1001)}))
     chart, notes = draw(engine, dataset, kind="line", x="x", measure="count")
     assert chart.series[0].x[:3] == [0, 2, 4]
     assert "intervals of 2" in notes
@@ -197,7 +190,7 @@ def test_scatter_draws_every_pair(engine: Engine, orders: str) -> None:
 
 def test_scatter_samples_large_tables(engine: Engine, tmp_path: Path) -> None:
     """The same request always draws the same points."""
-    dataset = add(engine, tmp_path, pl.DataFrame({"x": range(6000)}))
+    dataset = engine.load_table(tmp_path, pl.DataFrame({"x": range(6000)}))
     first, notes = draw(engine, dataset, kind="scatter", x="x", y="x")
     second, _ = draw(engine, dataset, kind="scatter", x="x", y="x")
     assert first == second

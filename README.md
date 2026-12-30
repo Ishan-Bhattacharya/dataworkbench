@@ -1,6 +1,6 @@
 # DataWorkbench AI
 
-A local-first desktop IDE for structured data analysis. This is early work. The desktop app imports CSV, TSV and Parquet files, shows them in a grid, filters and sorts rows, profiles columns, draws charts, and fills blanks, removes duplicates or changes types with a preview and undo. Imports and previews run in the background and can be cancelled. Pipelines, the AI copilot and an installer do not exist yet.
+A local-first desktop IDE for structured data analysis. This is early work. The desktop app imports CSV, TSV and Parquet files, shows them in a grid, filters and sorts rows, profiles columns, draws charts, exports data and chart images, and fills blanks, removes duplicates or changes types with a preview and undo. Imports and previews run in the background and can be cancelled. Pipelines, the AI copilot and an installer do not exist yet.
 
 ## Run the app
 
@@ -68,6 +68,19 @@ An operation that fails still returns HTTP 200, with `status` set to `failed` an
 
 Statistics leave out blank and `NaN` cells. The histogram also leaves out infinity.
 
+### Charts and selected rows
+
+- `dataset.chart` takes a `chart` (`kind`, `x`, and where they apply `y`, `measure`, `color`) and optional `filters`.
+- `dataset.chart_rows` also takes `sort` and `marks`, each with the `series`, `point` and `x` of a drawn mark. It returns `selected_rows` and `mask`, base64 text with one bit for each matching row in display order, lowest bit first.
+- `chart.save` stores a chart and its filters under a `name`, `chart.list` returns a dataset's saved charts, and `chart.delete` takes a `chart_id`.
+
+### Export
+
+- `dataset.export` writes the rows that match `filters`, in `sort` order, to `path`. The extension sets the format: `.csv`, `.tsv` or `.parquet`. It runs as a background job. CSV and TSV cannot hold lists, structs, durations or binary data, so such columns are refused by name.
+- `chart.export_image` writes a PNG or SVG picture, sent as base64 in `image`, to `path`.
+
+Both refuse to replace an existing file unless `replace` is true. Requests whose source is `ai` cannot write files.
+
 ### Clean data
 
 | Operation | Parameters |
@@ -87,7 +100,7 @@ A commit fails if the dataset changed after the preview. Each dataset has one op
 
 ### Background jobs
 
-Imports and cleaning previews run in separate processes, two at a time; others wait. The request returns when its work is done. Meanwhile:
+Imports, exports and cleaning previews run in separate processes, two at a time; others wait. The request returns when its work is done. Meanwhile:
 
 - `job.list` returns every waiting or running job with its `title`, `step`, `seconds` and `fraction`. The fraction is null when progress cannot be measured.
 - `job.cancel` takes a `job_id` and stops that job. Its request fails with the code `cancelled`, and its unfinished files are deleted. Requests whose source is `ai` cannot cancel jobs.

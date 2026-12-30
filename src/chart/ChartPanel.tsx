@@ -1,12 +1,29 @@
 import { lazy, Suspense, useMemo, type ReactElement } from "react";
 
 import { describeError } from "../engine/client";
-import type { ChartKind, ChartSpec, ColumnInfo, Measure } from "../engine/contracts";
-import { useChart, type DrawnChart, type View } from "../engine/queries";
+import type {
+  ChartKind,
+  ChartSpec,
+  ColumnInfo,
+  Mark,
+  Measure,
+  Target,
+} from "../engine/contracts";
+import { useChart, type View } from "../engine/queries";
 import { named, SelectField, type Choice } from "../fields";
-import { useWorkspace } from "../workspace/store";
-import { MEASURES, optionsFor, titleOf, toSpec, usesMeasure } from "./choices";
+import { useWorkspace, type DrawnChart } from "../workspace/store";
+import {
+  MEASURES,
+  optionsFor,
+  replacements,
+  titleOf,
+  toSpec,
+  usesMeasure,
+} from "./choices";
 import { toFigure } from "./figure";
+import { ImageButtons } from "./ImageButtons";
+import { clicked, type Point } from "./marks";
+import { SaveChart, SavedCharts } from "./SavedCharts";
 
 async function loadPlot(): Promise<{ default: typeof import("./Plot").Plot }> {
   const { Plot } = await import("./Plot");
@@ -21,6 +38,7 @@ const KINDS: Choice[] = [
   { value: "scatter", label: "Scatter" },
   { value: "histogram", label: "Histogram" },
 ];
+const NOTHING: Mark[] = [];
 const NO_COLOR = { value: "", label: "Nothing" };
 
 function toMeasure([value, label]: [string, string]): Choice {
@@ -34,9 +52,11 @@ function toChoice({ name }: ColumnInfo): Choice {
 }
 
 function Choices({
+  target,
   columns,
   spec,
 }: {
+  target: Target;
   columns: ColumnInfo[];
   spec: ChartSpec | null;
 }): ReactElement {
@@ -85,6 +105,7 @@ function Choices({
       aria-label="Chart choices"
       className="w-52 shrink-0 space-y-3 overflow-y-auto border-r border-line p-3"
     >
+      <SavedCharts target={target} />
       <SelectField
         label="Chart type"
         value={chart.kind}
@@ -114,17 +135,42 @@ function toNote(note: string): ReactElement {
 }
 
 function Drawn({ drawn }: { drawn: DrawnChart }): ReactElement {
-  const { chart, spec, notes } = drawn;
-  function build(): ReturnType<typeof toFigure> {
-    return toFigure(chart, spec);
+  const { chart, spec } = drawn;
+  const { chart: choices, savedChart, pick, setPick } = useWorkspace();
+  let marks = NOTHING;
+  if (pick?.drawn === drawn) {
+    ({ marks } = pick);
   }
-  const figure = useMemo(build, [chart, spec]);
+  function build(): ReturnType<typeof toFigure> {
+    return toFigure(chart, spec, marks);
+  }
+  const figure = useMemo(build, [chart, spec, marks]);
+  function toMark({ series, point }: Point): Mark {
+    return { series, point, x: chart.series[series]?.x[point] ?? null };
+  }
+  function choose(chosen: Mark[]): void {
+    if (chosen.length === 0) {
+      setPick(null);
+      return;
+    }
+    setPick({ drawn, marks: chosen });
+  }
+  function select(points: Point[]): void {
+    choose(points.map(toMark));
+  }
+  function click(points: Point[], extend: boolean): void {
+    choose(clicked(marks, points.map(toMark), extend));
+  }
+  let { notes } = drawn;
+  if (savedChart !== null) {
+    notes = [...replacements(choices, spec), ...notes];
+  }
   const title = titleOf(spec);
   let picture = <p className="p-4 text-muted">There are no values to draw.</p>;
   if (chart.series.length > 0) {
     picture = (
       <Suspense fallback={LOADING}>
-        <Plot figure={figure} label={title} />
+        <Plot figure={figure} label={title} onSelect={select} onClick={click} />
       </Suspense>
     );
   }
@@ -135,6 +181,10 @@ function Drawn({ drawn }: { drawn: DrawnChart }): ReactElement {
       </h2>
       <div className="min-h-0 flex-1">{picture}</div>
       <ul className="text-xs text-muted select-text">{notes.map(toNote)}</ul>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <SaveChart drawn={drawn} />
+        <ImageButtons drawn={drawn} />
+      </div>
     </>
   );
 }
@@ -153,7 +203,7 @@ function Chart({ view, spec }: { view: View; spec: ChartSpec }): ReactElement {
   }
   let style = "flex h-full flex-col gap-2";
   if (isPlaceholderData) {
-    style += " opacity-50";
+    style += " pointer-events-none opacity-50";
   }
   return (
     <div className={style} aria-busy={isPlaceholderData}>
@@ -179,7 +229,7 @@ export function ChartPanel({
   }
   return (
     <section aria-label="Chart" className="flex h-full bg-panel">
-      <Choices columns={columns} spec={spec} />
+      <Choices target={view.target} columns={columns} spec={spec} />
       <div className="min-w-0 flex-1 p-3">{content}</div>
     </section>
   );

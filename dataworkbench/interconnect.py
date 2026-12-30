@@ -22,6 +22,7 @@ from dataworkbench.registry import ExecutionContext, OperationRegistry
 from dataworkbench.storage import Storage
 
 logger = logging.getLogger(__name__)
+USER_ONLY = {EffectType.RESTORE, EffectType.CONTROL, EffectType.WRITE}
 
 
 def describe(error: ValidationError) -> OperationError:
@@ -55,11 +56,11 @@ def enforce_policy(request: OperationRequest, effect: EffectType) -> None:
             " directly.",
         )
     commits = request.execution_mode is ExecutionMode.COMMIT
-    needs_user = commits or effect in {EffectType.RESTORE, EffectType.CONTROL}
+    needs_user = commits or effect in USER_ONLY
     if needs_user and request.source is not RequestSource.GUI:
         raise OperationFailedError(
             ErrorCode.APPROVAL_REQUIRED,
-            "Only the user can change a dataset or cancel work.",
+            "Only the user can change a dataset, save something or cancel work.",
         )
 
 

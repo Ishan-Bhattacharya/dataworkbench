@@ -1,5 +1,6 @@
 import {
   ChartColumn,
+  Download,
   Filter as FilterIcon,
   PaintBucket,
   Redo2,
@@ -21,6 +22,25 @@ const TOOLS: { panel: Panel; label: string; Icon: LucideIcon }[] = [
   { panel: "type", label: "Change type", Icon: Type },
 ];
 
+function Toggle({
+  active,
+  toggle,
+  Icon,
+  children,
+}: {
+  active: boolean;
+  toggle: () => void;
+  Icon: LucideIcon;
+  children: string;
+}): ReactElement {
+  return (
+    <button type="button" className="button" aria-pressed={active} onClick={toggle}>
+      <Icon size={15} />
+      {children}
+    </button>
+  );
+}
+
 function ToolButton({ panel, label, Icon }: (typeof TOOLS)[number]): ReactElement {
   const { panel: shown, show } = useWorkspace();
   const active = shown === panel;
@@ -32,10 +52,9 @@ function ToolButton({ panel, label, Icon }: (typeof TOOLS)[number]): ReactElemen
     show(panel);
   }
   return (
-    <button type="button" className="button" aria-pressed={active} onClick={toggle}>
-      <Icon size={15} />
+    <Toggle active={active} toggle={toggle} Icon={Icon}>
       {label}
-    </button>
+    </Toggle>
   );
 }
 
@@ -44,7 +63,8 @@ function toTool(tool: (typeof TOOLS)[number]): ReactElement {
 }
 
 function DatasetTools({ dataset }: { dataset: DatasetSummary }): ReactElement {
-  const { filtering, toggleFiltering, charting, toggleCharting } = useWorkspace();
+  const { filtering, charting, exporting } = useWorkspace();
+  const { toggleFiltering, toggleCharting, toggleExporting } = useWorkspace();
   const { mutate, isPending } = useRestore({
     datasetId: dataset.dataset_id,
     version: dataset.current_version,
@@ -59,25 +79,16 @@ function DatasetTools({ dataset }: { dataset: DatasetSummary }): ReactElement {
   }
   return (
     <>
-      <button
-        type="button"
-        className="button"
-        aria-pressed={filtering}
-        onClick={toggleFiltering}
-      >
-        <FilterIcon size={15} />
+      <Toggle active={filtering} toggle={toggleFiltering} Icon={FilterIcon}>
         Filter
-      </button>
+      </Toggle>
       {TOOLS.map(toTool)}
-      <button
-        type="button"
-        className="button"
-        aria-pressed={charting}
-        onClick={toggleCharting}
-      >
-        <ChartColumn size={15} />
+      <Toggle active={charting} toggle={toggleCharting} Icon={ChartColumn}>
         Plot
-      </button>
+      </Toggle>
+      <Toggle active={exporting} toggle={toggleExporting} Icon={Download}>
+        Export
+      </Toggle>
       <button
         type="button"
         className="button"

@@ -1,6 +1,12 @@
 import type { Data, Layout } from "plotly.js";
 
-import type { ChartData, ChartSeries, ChartSpec, Json } from "../engine/contracts";
+import type {
+  ChartData,
+  ChartSeries,
+  ChartSpec,
+  Json,
+  Mark,
+} from "../engine/contracts";
 import { cellText, statistic } from "../format";
 import { valueLabel } from "./choices";
 
@@ -12,7 +18,7 @@ export interface Figure {
 const INK = "#e8eaf1";
 const MUTED = "#98a1b5";
 const LINE = "#2a3143";
-const PANEL = "#151a26";
+export const PANEL = "#151a26";
 const SINGLE = "#6d66f2";
 const COLORS = [
   "#338ced",
@@ -37,9 +43,13 @@ const SYMBOLS = [
 const LABEL_LENGTH = 18;
 const LABEL_START = 9;
 const MARKED_POINTS = 60;
+const HIDDEN_UNTIL_SELECTED = {
+  selected: { marker: { opacity: 1 } },
+  unselected: { marker: { opacity: 0 } },
+};
 const ADDITIVE = new Set(["count", "sum"]);
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
@@ -142,12 +152,12 @@ function toTrace(
     const marker = { color, symbol, size: 8, opacity: 0.8, line: edge };
     return { ...base, x, type: "scatter", mode: "markers", marker };
   }
-  let mode: "lines" | "lines+markers" = "lines";
-  if (x.length <= MARKED_POINTS) {
-    mode = "lines+markers";
-  }
   const line = { color, width: 2 };
-  return { ...base, x, type: "scatter", mode, line, marker: { color, size: 6 } };
+  const drawn = { ...base, x, type: "scatter", mode: "lines+markers", line } as const;
+  if (x.length <= MARKED_POINTS) {
+    return { ...drawn, marker: { color, size: 6 } };
+  }
+  return { ...drawn, ...HIDDEN_UNTIL_SELECTED, marker: { color, size: 6, opacity: 0 } };
 }
 
 function horizontal({ axis, categories }: ChartData): Partial<Layout["xaxis"]> {
@@ -168,9 +178,24 @@ function horizontal({ axis, categories }: ChartData): Partial<Layout["xaxis"]> {
   };
 }
 
-export function toFigure(chart: ChartData, spec: ChartSpec): Figure {
+function pointOf({ point }: Mark): number {
+  return point;
+}
+
+export function toFigure(
+  chart: ChartData,
+  spec: ChartSpec,
+  marks: Mark[] = [],
+): Figure {
   function draw(series: ChartSeries, index: number): Data {
-    return toTrace(series, index, chart, spec);
+    const trace = toTrace(series, index, chart, spec);
+    if (marks.length === 0) {
+      return trace;
+    }
+    function isHere(mark: Mark): boolean {
+      return mark.series === index;
+    }
+    return { ...trace, selectedpoints: marks.filter(isHere).map(pointOf) };
   }
   const shared = {
     automargin: true,
@@ -197,6 +222,9 @@ export function toFigure(chart: ChartData, spec: ChartSpec): Figure {
       barmode,
       bargap,
       hovermode,
+      clickmode: "event",
+      uirevision: JSON.stringify([spec, chart.matching_rows, chart.categories]),
+      selectionrevision: JSON.stringify(marks),
       paper_bgcolor: "transparent",
       plot_bgcolor: "transparent",
       font: { family: "ui-sans-serif, system-ui, sans-serif", size: 12, color: MUTED },

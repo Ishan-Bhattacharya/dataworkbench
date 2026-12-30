@@ -1,8 +1,16 @@
 import { expect, test } from "vitest";
 
 import type { ChartData, ColumnInfo } from "../engine/contracts";
-import { DEFAULT_CHOICES, titleOf, toSpec } from "./choices";
+import {
+  DEFAULT_CHOICES,
+  pinned,
+  replacements,
+  titleOf,
+  toChoices,
+  toSpec,
+} from "./choices";
 import { toFigure } from "./figure";
+import { toPicture } from "./image";
 
 const COLUMNS: ColumnInfo[] = [
   { name: "id", dtype: "Int64" },
@@ -129,3 +137,50 @@ function shortensNames(): void {
   expect(layout.xaxis?.ticktext).toEqual(["Customer … name 17", "Customer … name 18"]);
 }
 test("long names that start alike stay distinct", shortensNames);
+
+function marksPoints(): void {
+  const spec = { kind: "bar", x: "r", measure: "count", color: "c" } as const;
+  const { data } = toFigure(SPLIT, spec, [{ series: 1, point: 0, x: "<b>x</b>" }]);
+  expect(data).toMatchObject([
+    { selectedpoints: [] },
+    { selectedpoints: [0] },
+    { selectedpoints: [] },
+  ]);
+  expect(toFigure(SPLIT, spec).data[0]).not.toHaveProperty("selectedpoints");
+}
+test("only the chosen marks stay bright", marksPoints);
+
+function restoresChoices(): void {
+  const spec = { kind: "scatter", x: "id", y: "id", color: "region" } as const;
+  expect(toSpec(toChoices(spec), COLUMNS, "day")).toEqual(spec);
+  const count = { kind: "bar", x: "region", measure: "count" } as const;
+  expect(toSpec(toChoices(count), COLUMNS, "id")).toEqual(count);
+  const held = pinned({ ...DEFAULT_CHOICES, y: "id" }, count);
+  expect(toSpec(held, COLUMNS, "id")).toEqual(count);
+  expect(held.y).toBe("id");
+}
+test("a saved or selected chart keeps its columns", restoresChoices);
+
+function explainsReplacements(): void {
+  const choices = { ...DEFAULT_CHOICES, x: "old", color: "gone" };
+  expect(replacements(choices, { kind: "bar", x: "region" })).toEqual([
+    "old no longer fits this chart. Showing region instead.",
+    "gone can no longer be used for colour.",
+  ]);
+  const same = { kind: "bar", x: "old", color: "gone" } as const;
+  expect(replacements(choices, same)).toEqual([]);
+}
+test("a replaced column of a saved chart is named", explainsReplacements);
+
+function explainsPicture(): void {
+  const figure = toFigure(SPLIT, { kind: "bar", x: "r", measure: "count" });
+  const { layout } = toPicture(figure, "Rows by <r>", ["Left out 2 rows.", "a < b"]);
+  expect(layout).toMatchObject({
+    paper_bgcolor: "#151a26",
+    title: {
+      text: "Rows by &lt;r&gt;",
+      subtitle: { text: "Left out 2 rows.<br>a &lt; b" },
+    },
+  });
+}
+test("a picture carries its title and notes", explainsPicture);

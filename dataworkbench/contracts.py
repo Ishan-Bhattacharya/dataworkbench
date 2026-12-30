@@ -14,6 +14,7 @@ class EffectType(StrEnum):
     MODIFY = "modify"
     RESTORE = "restore"
     CONTROL = "control"
+    WRITE = "write"
 
 
 class ExecutionMode(StrEnum):
@@ -46,12 +47,18 @@ class ErrorCode(StrEnum):
     APPROVAL_REQUIRED = "approval_required"
     CANCELLED = "cancelled"
     CHANGE_FAILED = "change_failed"
+    CHART_CHANGED = "chart_changed"
+    CHART_NAME_TAKEN = "chart_name_taken"
+    CHART_NOT_FOUND = "chart_not_found"
     COLUMN_NOT_FOUND = "column_not_found"
     CONVERSION_FAILED = "conversion_failed"
     DATASET_NOT_FOUND = "dataset_not_found"
+    EXPORT_REFUSED = "export_refused"
+    FILE_EXISTS = "file_exists"
     FILE_MALFORMED = "file_malformed"
     FILE_NOT_FOUND = "file_not_found"
     FILE_UNREADABLE = "file_unreadable"
+    FILE_UNWRITABLE = "file_unwritable"
     INTERNAL = "internal"
     INVALID_CHART = "invalid_chart"
     INVALID_FILTER = "invalid_filter"

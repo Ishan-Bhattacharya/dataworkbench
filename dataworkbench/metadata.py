@@ -9,11 +9,12 @@ from uuid import uuid4
 
 from alembic import command
 from alembic.config import Config
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 from sqlalchemy import (
     Engine,
     Select,
     create_engine,
+    delete,
     event,
     exists,
     func,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from dataworkbench.contracts import (
@@ -33,6 +35,7 @@ from dataworkbench.contracts import (
 )
 from dataworkbench.tables import (
     Base,
+    ChartRow,
     ColumnRow,
     DatasetRow,
     OperationRow,
@@ -41,6 +44,7 @@ from dataworkbench.tables import (
 )
 
 MIGRATIONS = Path(__file__).parent / "migrations"
+PARAMETERS = TypeAdapter(dict[str, JsonValue])
 
 
 @dataclass(frozen=True)
@@ -108,6 +112,14 @@ class DatasetSummary(Contract):
     row_count: int
     can_undo: bool
     can_redo: bool
+
+
+class SavedChart(Contract):
+    """A named chart with the parameters it is drawn from."""
+
+    chart_id: str
+    name: str
+    parameters: dict[str, JsonValue]
 
 
 class History(Contract):
@@ -356,6 +368,54 @@ class MetadataStore:
                 current_version=dataset.current_version,
                 versions=[describe(*row) for row in session.execute(query)],
             )
+
+    def add_chart(self, request: OperationRequest, name: str, parameters: str) -> str:
+        """Save a chart under a name that the dataset does not use yet."""
+        dataset_id, _version = scope_of(request)
+        chart_id = str(uuid4())
+        row = ChartRow(
+            id=chart_id, dataset_id=dataset_id, name=name, parameters_json=parameters
+        )
+        try:
+            with Session(self._engine) as session, session.begin():
+                session.add(row)
+        except IntegrityError as error:
+            raise OperationFailedError(
+                ErrorCode.CHART_NAME_TAKEN,
+                f"This dataset already has a saved chart called {name}."
+                " Choose another name.",
+            ) from error
+        return chart_id
+
+    def charts(self, dataset_id: str) -> list[SavedChart]:
+        """List the saved charts of a dataset, oldest first."""
+        query = (
+            select(ChartRow)
+            .where(ChartRow.dataset_id == dataset_id)
+            .order_by(ChartRow.created_at, ChartRow.id)
+        )
+        with Session(self._engine) as session:
+            return [
+                SavedChart(
+                    chart_id=row.id,
+                    name=row.name,
+                    parameters=PARAMETERS.validate_json(row.parameters_json),
+                )
+                for row in session.scalars(query)
+            ]
+
+    def delete_chart(self, dataset_id: str, chart_id: str) -> None:
+        """Forget a saved chart, or fail if the dataset does not have it."""
+        query = (
+            delete(ChartRow)
+            .where(ChartRow.dataset_id == dataset_id, ChartRow.id == chart_id)
+            .returning(ChartRow.id)
+        )
+        with Session(self._engine) as session, session.begin():
+            if session.scalars(query).one_or_none() is None:
+                raise OperationFailedError(
+                    ErrorCode.CHART_NOT_FOUND, "That saved chart no longer exists."
+                )
 
     def version(self, dataset_id: str, number: int) -> VersionRecord:
         """Load one version, or fail if the dataset or version is unknown."""

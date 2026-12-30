@@ -8,6 +8,7 @@ import { DataGrid } from "../grid/DataGrid";
 import { FilterChips, FilterForm } from "../grid/FilterBar";
 import { ChangePanel } from "../inspector/ChangePanel";
 import { ColumnProfile } from "../inspector/ColumnProfile";
+import { ExportForm } from "./ExportForm";
 import { useWorkspace } from "./store";
 
 function Inspector({ view }: { view: View }): ReactElement {
@@ -31,7 +32,7 @@ function Inspector({ view }: { view: View }): ReactElement {
 }
 
 export function DatasetView({ dataset }: { dataset: DatasetSummary }): ReactElement {
-  const { filters, sort, filtering, charting } = useWorkspace();
+  const { filters, sort, filtering, charting, exporting } = useWorkspace();
   const view: View = {
     target: { datasetId: dataset.dataset_id, version: dataset.current_version },
     filters,
@@ -41,6 +42,10 @@ export function DatasetView({ dataset }: { dataset: DatasetSummary }): ReactElem
   let form: ReactElement | null = null;
   if (filtering && data !== undefined) {
     form = <FilterForm columns={data.columns} />;
+  }
+  let exportForm: ReactElement | null = null;
+  if (exporting) {
+    exportForm = <ExportForm dataset={dataset} view={view} />;
   }
   let chart: ReactElement | null = null;
   if (charting && data !== undefined) {
@@ -59,6 +64,7 @@ export function DatasetView({ dataset }: { dataset: DatasetSummary }): ReactElem
         <Group orientation="vertical" className="h-full">
           <Panel id="grid" minSize="25">
             <div className="flex h-full flex-col">
+              {exportForm}
               {form}
               <FilterChips />
               <div className="min-h-0 flex-1">

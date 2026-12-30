@@ -120,6 +120,30 @@ export function toSpec(
   return spec;
 }
 
+export function toChoices(spec: ChartSpec): ChartChoices {
+  const { kind, x, measure = "count", y = null, color = null } = spec;
+  return { kind, x, measure, y, color };
+}
+
+export function pinned(choices: ChartChoices, { x, y }: ChartSpec): ChartChoices {
+  return { ...choices, x, y: y ?? choices.y };
+}
+
+export function replacements(choices: ChartChoices, spec: ChartSpec): string[] {
+  const notes: string[] = [];
+  function compare(wanted: string | null, used: string | undefined): void {
+    if (wanted !== null && used !== undefined && wanted !== used) {
+      notes.push(`${wanted} no longer fits this chart. Showing ${used} instead.`);
+    }
+  }
+  compare(choices.x, spec.x);
+  compare(choices.y, spec.y);
+  if (choices.color !== null && spec.color === undefined) {
+    notes.push(`${choices.color} can no longer be used for colour.`);
+  }
+  return notes;
+}
+
 export function valueLabel({ kind, measure = "count", y = "" }: ChartSpec): string {
   if (kind === "scatter") {
     return y;

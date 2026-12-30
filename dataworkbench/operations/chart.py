@@ -16,8 +16,9 @@ from dataworkbench.contracts import (
     OperationFailedError,
 )
 from dataworkbench.json_values import to_json
-from dataworkbench.operations.profile_column import extent, histogram
+from dataworkbench.operations.profile_column import bin_position, extent, histogram
 from dataworkbench.registry import ExecutionContext, OperationDefinition, Outcome
+from dataworkbench.storage import ROW_ID
 from dataworkbench.view import Filter, cells, matching
 
 MAX_CATEGORIES = 30
@@ -126,10 +127,15 @@ class Rows:
 
 @dataclass(frozen=True)
 class Drawing:
-    """Calculated series, the rows they cover and the limits applied."""
+    """Calculated series, the rows they cover and the limits applied.
+
+    `rows` holds each drawn row with the X and SLOT of its mark, and `marks`
+    holds the X and SLOT of every point, one frame for each series.
+    """
 
     series: list[Series]
-    plotted_rows: int
+    rows: pl.DataFrame
+    marks: list[pl.DataFrame]
     notes: list[str] = field(default_factory=list[str])
     categories: list[JsonValue] = field(default_factory=list[JsonValue])
 
@@ -179,6 +185,11 @@ def by_group(rows: Rows) -> list[tuple[Group, pl.DataFrame]]:
     return [(group, part) for group, part in pairs if not part.is_empty()]
 
 
+def marks_of(rows: Rows) -> list[pl.DataFrame]:
+    """List the marks of each series, in the order of its points."""
+    return [part.select(X, SLOT) for _group, part in by_group(rows)]
+
+
 def to_series(rows: Rows) -> list[Series]:
     """Turn calculated points into one series for each colour."""
     return [
@@ -211,8 +222,9 @@ def draw_bars(chart: MeasuredChart, rows: Rows) -> Drawing:
         notes.append(f"Showing the largest {len(kept)} of {found:,} categories.")
     shown = rows.frame.join(kept.select(X), on=X, how="semi")
     bars = shown.group_by(X, SLOT).agg(measured(chart.measure, shown)).sort(X)
+    points = Rows(bars, rows.groups)
     return Drawing(
-        to_series(Rows(bars, rows.groups)), len(shown), notes, values_of(kept, X)
+        to_series(points), shown, marks_of(points), notes, values_of(kept, X)
     )
 
 
@@ -258,18 +270,21 @@ def draw_line(chart: MeasuredChart, rows: Rows) -> Drawing:
     """Calculate one point for each position and colour."""
     frame, notes = shorten(rows.frame)
     points = frame.group_by(X, SLOT).agg(measured(chart.measure, frame)).sort(X)
-    return Drawing(to_series(Rows(points, rows.groups)), len(frame), notes)
+    drawn = Rows(points, rows.groups)
+    return Drawing(to_series(drawn), frame, marks_of(drawn), notes)
 
 
 def draw_scatter(rows: Rows) -> Drawing:
     """Return the points themselves, or a repeatable sample of many."""
     frame, found = rows.frame, len(rows.frame)
-    if found <= MAX_POINTS:
-        return Drawing(to_series(rows), found)
-    numbered = frame.with_row_index("position")
-    sample = numbered.sample(MAX_POINTS, seed=SAMPLE_SEED).sort("position")
-    note = f"Showing a random sample of {MAX_POINTS:,} of {found:,} rows."
-    return Drawing(to_series(Rows(sample, rows.groups)), MAX_POINTS, [note])
+    notes: list[str] = []
+    if found > MAX_POINTS:
+        numbered = frame.with_row_index("position")
+        frame = numbered.sample(MAX_POINTS, seed=SAMPLE_SEED).sort("position")
+        notes.append(f"Showing a random sample of {MAX_POINTS:,} of {found:,} rows.")
+    named = frame.with_columns(pl.col(ROW_ID).alias(X))
+    marks = marks_of(Rows(named, rows.groups))
+    return Drawing(to_series(Rows(frame, rows.groups)), named, marks, notes)
 
 
 def draw_histogram(rows: Rows) -> Drawing:
@@ -279,7 +294,9 @@ def draw_histogram(rows: Rows) -> Drawing:
     if not math.isfinite(limits[1] - limits[0]):
         message = "The values are too far apart for a histogram."
         raise refuse(message)
+    placed = numbers.with_columns(bin_position(pl.col(X), limits).alias(X))
     series: list[Series] = []
+    marks: list[pl.DataFrame] = []
     for group, part in by_group(Rows(numbers, rows.groups)):
         bins = histogram(part.get_column(X), limits)
         series.append(
@@ -291,7 +308,13 @@ def draw_histogram(rows: Rows) -> Drawing:
                 x_end=[item.end for item in bins],
             )
         )
-    return Drawing(series, len(numbers))
+        slot = part.get_column(SLOT).head(1)
+        marks.append(
+            pl.DataFrame({X: range(len(bins))}, schema={X: pl.Int64}).with_columns(
+                pl.lit(slot.item(), dtype=slot.dtype).alias(SLOT)
+            )
+        )
+    return Drawing(series, placed, marks)
 
 
 def draw(chart: Chart, rows: Rows) -> Drawing:
@@ -373,8 +396,26 @@ def axis_of(chart: Chart, dtype: pl.DataType) -> Literal["category", "number", "
     return "number"
 
 
-def draw_chart(context: ExecutionContext, parameters: ChartParameters) -> Outcome:
-    """Load the matching cells of the chosen columns and calculate the chart."""
+@dataclass(frozen=True)
+class Source:
+    """Rows and columns that a chart is about to be calculated from."""
+
+    frame: pl.LazyFrame
+    chosen: dict[str, str]
+    dtypes: dict[str, pl.DataType]
+
+
+@dataclass(frozen=True)
+class Calculated:
+    """A finished chart with everything needed to find its rows again."""
+
+    data: ChartData
+    drawing: Drawing
+    warnings: list[str]
+
+
+def open_source(context: ExecutionContext, parameters: ChartParameters) -> Source:
+    """Check that the chart and its filters fit the dataset."""
     version = context.require_target()
     _ = version.select([rule.column for rule in parameters.filters])
     chart = parameters.chart
@@ -391,11 +432,15 @@ def draw_chart(context: ExecutionContext, parameters: ChartParameters) -> Outcom
     if COLOR in dtypes and dtypes[COLOR].is_nested():
         message = f"{chosen[COLOR]} ({dtypes[COLOR]}) cannot be used as a colour."
         raise refuse(message)
-    found = (
-        matching(source, parameters.filters)
-        .select(cells(name, schema[name]).alias(part) for part, name in chosen.items())
-        .collect()
-    )
+    return Source(matching(source, parameters.filters), chosen, dtypes)
+
+
+def calculate(context: ExecutionContext, parameters: ChartParameters) -> Calculated:
+    """Load the matching cells of the chosen columns and calculate the chart."""
+    source, chart = open_source(context, parameters), parameters.chart
+    chosen, dtypes = source.chosen, source.dtypes
+    parts = [cells(name, dtypes[part]).alias(part) for part, name in chosen.items()]
+    found = source.frame.select(ROW_ID, *parts).collect()
     placed = [part for part in (X, Y) if part in chosen]
     kept = found.filter(*(usable(part, dtypes[part]) for part in placed))
     notes: list[str] = []
@@ -407,20 +452,26 @@ def draw_chart(context: ExecutionContext, parameters: ChartParameters) -> Outcom
             f" because {names} is blank or not finite."
         )
     rows, color_notes = with_colors(kept, chart.color)
-    drawing = Drawing([], 0)
+    drawing = Drawing([], rows.frame, [])
     if not kept.is_empty():
         drawing = draw(chart, rows)
     data = ChartData(
         axis=axis_of(chart, dtypes[X]),
         matching_rows=len(found),
-        plotted_rows=drawing.plotted_rows,
+        plotted_rows=len(drawing.rows),
         categories=drawing.categories,
         series=drawing.series,
     )
+    return Calculated(data, drawing, [*drawing.notes, *color_notes, *notes])
+
+
+def draw_chart(context: ExecutionContext, parameters: ChartParameters) -> Outcome:
+    """Return the points of a chart."""
+    chart = calculate(context, parameters)
     return Outcome(
-        data.model_dump(mode="json"),
-        version.dataset_id,
-        warnings=[*drawing.notes, *color_notes, *notes],
+        chart.data.model_dump(mode="json"),
+        context.require_target().dataset_id,
+        warnings=chart.warnings,
     )
 
 

@@ -11,6 +11,7 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
+import type { Point } from "./chart/marks";
 import { FakeEngine } from "./engine/fake";
 import { createQueryClient } from "./engine/queries";
 import { EMPTY, useWorkspace } from "./workspace/store";
@@ -25,8 +26,22 @@ function stubGrid(): object {
 
 vi.mock("./grid/DataGrid", stubGrid);
 
-function PlotStub({ label }: { label: string }): ReactElement {
-  return <div role="img" aria-label={label} />;
+function PlotStub({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: (points: Point[], extend: boolean) => void;
+}): ReactElement {
+  function choose(): void {
+    onClick([{ series: 0, point: 1 }], false);
+  }
+  return (
+    <>
+      <div role="img" aria-label={label} />
+      <button onClick={choose}>East bar</button>
+    </>
+  );
 }
 
 function stubPlot(): object {
@@ -332,3 +347,93 @@ async function cancelsPreviewOnLeave(): Promise<void> {
   expect(screen.queryByRole("alert")).toBeNull();
 }
 test("leaving a form cancels its running preview", cancelsPreviewOnLeave);
+
+async function exportsShownRows(): Promise<void> {
+  await openOrders();
+  const filters = [{ column: "price", operator: "ge" as const, value: "200" }];
+  const sort = [{ column: "price", descending: true }];
+  useWorkspace.getState().setFilters(filters);
+  useWorkspace.getState().setSort(sort);
+  await press("Export");
+  await press("Export file");
+  await screen.findByText("Exported 1,234 rows to /out/orders.csv");
+  const path = "/out/orders.csv";
+  expect(engine.sent("dataset.export")[0]?.parameters).toEqual({
+    path,
+    replace: true,
+    filters,
+    sort,
+  });
+  engine.saveAs = "/out/mine";
+  type("Rows", "all");
+  type("Format", "parquet");
+  await press("Export file");
+  function followed(): void {
+    expect(engine.sent("dataset.export")[1]?.parameters).toEqual({
+      path: "/out/mine.parquet",
+      replace: false,
+      filters: [],
+      sort,
+    });
+  }
+  await waitFor(followed);
+  await press("Dismiss");
+}
+test("an export follows the grid and never replaces a file unasked", exportsShownRows);
+
+async function cancelsSaving(): Promise<void> {
+  engine.saveAs = null;
+  await openOrders();
+  await press("Export");
+  await press("Export file");
+  await screen.findByRole("button", { name: "Export file" });
+  expect(engine.sent("dataset.export")).toEqual([]);
+}
+test("closing the save dialog exports nothing", cancelsSaving);
+
+async function keepsCharts(): Promise<void> {
+  const filters = [{ column: "price", operator: "ge" as const, value: "200" }];
+  await openOrders();
+  useWorkspace.getState().setFilters(filters);
+  await press("Plot");
+  await screen.findByRole("img");
+  type("Show", "sum");
+  await screen.findByRole("img", { name: "Sum of price by region" });
+  type("Save as", " Income ");
+  await press("Save chart");
+  await screen.findByRole("option", { name: "Income" });
+  const chart = { kind: "bar", x: "region", y: "price", measure: "sum" };
+  expect(engine.sent("chart.save")[0]?.parameters).toEqual({
+    name: "Income",
+    chart,
+    filters,
+  });
+  await screen.findByRole("button", { name: "Delete saved chart" });
+  type("Show", "count");
+  expect(screen.queryByRole("button", { name: "Delete saved chart" })).toBeNull();
+  useWorkspace.getState().setFilters([]);
+  type("Saved charts", "c1");
+  await screen.findByRole("img", { name: "Sum of price by region" });
+  expect(useWorkspace.getState().filters).toEqual(filters);
+  await press("Delete saved chart");
+  function gone(): void {
+    expect(screen.queryByLabelText("Saved charts")).toBeNull();
+  }
+  await waitFor(gone);
+}
+test("a chart can be saved, opened with its filters and deleted", keepsCharts);
+
+async function selectsMarks(): Promise<void> {
+  await openOrders();
+  await press("Plot");
+  await press("East bar");
+  const { pick, chart } = useWorkspace.getState();
+  expect(pick?.marks).toEqual([{ series: 0, point: 1, x: "East" }]);
+  expect(chart.x).toBe("region");
+  useWorkspace.getState().selectColumn("price");
+  await screen.findByRole("img", { name: "Number of rows by region" });
+  expect(useWorkspace.getState().pick).toBe(pick);
+  type("Chart type", "histogram");
+  expect(useWorkspace.getState().pick).toBeNull();
+}
+test("chosen marks last until the chart changes", selectsMarks);

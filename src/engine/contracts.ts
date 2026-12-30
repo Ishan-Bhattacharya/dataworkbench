@@ -81,6 +81,24 @@ export interface ChartData {
   series: ChartSeries[];
 }
 
+export interface Mark {
+  series: number;
+  point: number;
+  x: Json;
+}
+
+export interface ChartRowsData {
+  matching_rows: number;
+  selected_rows: number;
+  mask: string;
+}
+
+export interface SavedChart {
+  chart_id: string;
+  name: string;
+  parameters: { chart: ChartSpec; filters: Filter[] };
+}
+
 export interface SampleRow {
   row_id: number;
   before: Json[];
@@ -112,6 +130,12 @@ export interface Results {
   "dataset.read_page": PageData;
   "dataset.profile_column": ProfileData;
   "dataset.chart": ChartData;
+  "dataset.chart_rows": ChartRowsData;
+  "dataset.export": { row_count: number };
+  "chart.save": { chart_id: string };
+  "chart.list": { charts: SavedChart[] };
+  "chart.delete": Record<string, never>;
+  "chart.export_image": Record<string, never>;
   "dataset.undo": { current_version: number };
   "dataset.redo": { current_version: number };
   "clean.fill_blanks": ChangeData;

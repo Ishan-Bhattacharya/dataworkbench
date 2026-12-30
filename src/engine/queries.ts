@@ -10,16 +10,20 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 
-import { useWorkspace } from "../workspace/store";
+import type { ChartImage } from "../chart/image";
+import type { Destination } from "../saveFile";
+import { useWorkspace, type DrawnChart, type Pick } from "../workspace/store";
+import { plural } from "../format";
+import { toSelection, type Selection } from "../grid/selection";
 import { CancelledError, describeError, run } from "./client";
 import type {
-  ChartData,
   ChartSpec,
   DatasetSummary,
   Filter,
   JobInfo,
   PageData,
   ProfileData,
+  SavedChart,
   SortKey,
   Target,
 } from "./contracts";
@@ -42,7 +46,7 @@ interface PageQuery {
   gcTime: number;
 }
 
-function reportFailure(error: unknown): void {
+export function reportFailure(error: unknown): void {
   if (error instanceof CancelledError) {
     return;
   }
@@ -110,12 +114,6 @@ export function useProfile(
   });
 }
 
-export interface DrawnChart {
-  chart: ChartData;
-  spec: ChartSpec;
-  notes: string[];
-}
-
 export function useChart(
   target: Target,
   spec: ChartSpec,
@@ -124,7 +122,7 @@ export function useChart(
   async function fetchChart(): Promise<DrawnChart> {
     const parameters = { chart: spec, filters };
     const { data, warnings } = await run("dataset.chart", parameters, { target });
-    return { chart: data, spec, notes: warnings };
+    return { target, filters, chart: data, spec, notes: warnings };
   }
   return useQuery({
     queryKey: ["chart", target, spec, filters],
@@ -133,6 +131,94 @@ export function useChart(
     staleTime: Infinity,
     gcTime: PAGE_LIFETIME,
   });
+}
+
+export function useSelection(
+  { target, filters, sort }: View,
+  pick: Pick | null,
+): UseQueryResult<Selection | null> {
+  async function fetchRows(): Promise<Selection | null> {
+    if (pick === null) {
+      return null;
+    }
+    const parameters = { chart: pick.drawn.spec, marks: pick.marks, filters, sort };
+    const { data } = await run("dataset.chart_rows", parameters, { target });
+    return toSelection(data);
+  }
+  const marks = pick?.marks ?? null;
+  const spec = pick?.drawn.spec ?? null;
+  return useQuery({
+    queryKey: ["chart rows", target, spec, marks, filters, sort],
+    queryFn: fetchRows,
+    staleTime: Infinity,
+    gcTime: PAGE_LIFETIME,
+  });
+}
+
+const SAVED_CHARTS = "saved charts";
+
+export function useSavedCharts(target: Target): UseQueryResult<SavedChart[]> {
+  async function fetchCharts(): Promise<SavedChart[]> {
+    const { data } = await run("chart.list", {}, { target });
+    return data.charts;
+  }
+  return useQuery({
+    queryKey: [SAVED_CHARTS, target.datasetId],
+    queryFn: fetchCharts,
+  });
+}
+
+export function useSaveChart({
+  target,
+  spec,
+  filters,
+}: DrawnChart): UseMutationResult<void, Error, string> {
+  const client = useQueryClient();
+  async function save(name: string): Promise<void> {
+    const before = useWorkspace.getState();
+    const parameters = { name, chart: spec, filters };
+    const { data } = await run("chart.save", parameters, { target });
+    await client.invalidateQueries({ queryKey: [SAVED_CHARTS] });
+    const { chart, filters: current, nameChart } = useWorkspace.getState();
+    if (chart === before.chart && current === before.filters) {
+      nameChart(data.chart_id);
+    }
+  }
+  return useMutation({ mutationFn: save });
+}
+
+export function useDeleteChart(target: Target): UseMutationResult<void, Error, string> {
+  const client = useQueryClient();
+  async function remove(chartId: string): Promise<void> {
+    await run("chart.delete", { chart_id: chartId }, { target });
+    await client.invalidateQueries({ queryKey: [SAVED_CHARTS] });
+    useWorkspace.getState().nameChart(null);
+  }
+  return useMutation({ mutationFn: remove });
+}
+
+export function useExport({
+  target,
+  filters,
+  sort,
+}: View): UseMutationResult<void, Error, Destination> {
+  async function write(destination: Destination): Promise<void> {
+    const parameters = { ...destination, filters, sort };
+    const { data } = await run("dataset.export", parameters, { target });
+    const rows = plural(data.row_count, "row");
+    useWorkspace.getState().announce(`Exported ${rows} to ${destination.path}`);
+  }
+  return useMutation({ mutationKey: JOB_KEY, mutationFn: write });
+}
+
+export function useExportImage(
+  target: Target,
+): UseMutationResult<void, Error, ChartImage> {
+  async function write(image: ChartImage): Promise<void> {
+    await run("chart.export_image", { ...image }, { target });
+    useWorkspace.getState().announce(`Saved the chart to ${image.path}`);
+  }
+  return useMutation({ mutationFn: write });
 }
 
 export function useRefreshDatasets(): () => Promise<void> {

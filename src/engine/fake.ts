@@ -7,6 +7,7 @@ import type {
   OperationId,
   Parameters,
   ProfileData,
+  SavedChart,
 } from "./contracts";
 
 export interface SentCall {
@@ -68,6 +69,8 @@ export class FakeEngine {
   readonly calls: SentCall[] = [];
   readonly failures = new Map<string, string>();
   picked: string | null = "/data/orders.csv";
+  saveAs: string | null = "/out/orders.csv";
+  saved: SavedChart[] = [];
   version = 1;
   chart = CHART;
   imported = true;
@@ -135,6 +138,9 @@ export class FakeEngine {
     if (command === "plugin:dialog|open") {
       return this.picked;
     }
+    if (command === "plugin:dialog|save") {
+      return this.saveAs;
+    }
     const { call } = payload as { call: SentCall };
     this.calls.push(call);
     if (this.held.has(call.operationId) && call.executionMode !== "discard") {
@@ -172,10 +178,23 @@ export class FakeEngine {
     if (call.operationId === "dataset.import") {
       this.imported = true;
     }
+    if (call.operationId === "chart.save") {
+      const { name, ...parameters } = call.parameters;
+      this.saved.push({ chart_id: "c1", name, parameters } as SavedChart);
+    }
+    if (call.operationId === "chart.delete") {
+      this.saved = [];
+    }
     return {};
   }
 
-  private answer({ operationId }: SentCall): object {
+  private answer(call: SentCall): object {
+    const { operationId } = call;
+    const simple: Partial<Record<OperationId, object>> = {
+      "dataset.export": { row_count: 1234 },
+      "chart.list": { charts: [...this.saved] },
+      "chart.save": { chart_id: "c1" },
+    };
     if (operationId === "dataset.list") {
       return { datasets: this.datasets() };
     }
@@ -197,7 +216,7 @@ export class FakeEngine {
     if (operationId === "dataset.chart") {
       return this.chart;
     }
-    return CHANGE;
+    return simple[operationId] ?? CHANGE;
   }
 
   private datasets(): object[] {
