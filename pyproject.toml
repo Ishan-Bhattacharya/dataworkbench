@@ -60,7 +60,7 @@ max-statements = 35
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
-exclude = ["**/node_modules", "**/__pycache__", "**/.*", "databench-dev", "graphify-out"]
+exclude = ["**/node_modules", "**/__pycache__", "**/.*", "databench-dev", "graphify-out", "target"]
 enableTypeIgnoreComments = false
 reportUnnecessaryTypeIgnoreComment = "error"
 reportImportCycles = "error"
@@ -75,7 +75,7 @@ warn_unreachable = true
 warn_unused_ignores = true
 disallow_any_unimported = true
 disallow_any_explicit = true
-exclude = ["databench-dev/", "graphify-out/", "node_modules/"]
+exclude = ["databench-dev/", "graphify-out/", "node_modules/", "^target/"]
 
 [tool.pydantic-mypy]
 init_forbid_extra = true
@@ -92,7 +92,7 @@ branch = true
 concurrency = ["multiprocessing", "thread"]
 parallel = true
 source = ["."]
-omit = ["databench-dev/*", "graphify-out/*", "node_modules/*", ".venv/*", "tests/*"]
+omit = ["databench-dev/*", "graphify-out/*", "node_modules/*", "target/*", ".venv/*", "tests/*"]
 
 [tool.coverage.report]
 show_missing = true

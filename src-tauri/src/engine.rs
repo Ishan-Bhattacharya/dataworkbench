@@ -212,6 +212,11 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
+    fn start_error(command: Command) -> String {
+        let started = Engine::start(command, Path::new("unused"), Stdio::null());
+        started.err().unwrap()
+    }
+
     fn submit(engine: &Engine, value: Value) -> Value {
         serde_json::from_str(&engine.submit(call(value)).unwrap()).unwrap()
     }
@@ -254,8 +259,8 @@ mod tests {
     #[test]
     fn a_missing_engine_is_reported() {
         let command = Command::new("no-such-python");
-        let error = Engine::start(command, Path::new("unused"), Stdio::null()).err();
-        assert!(error.unwrap().starts_with("The engine could not start"));
+        let error = start_error(command);
+        assert!(error.starts_with("The engine could not start"));
     }
 
     #[test]
@@ -265,14 +270,14 @@ mod tests {
         let program = PathBuf::from(command.get_program());
         assert_eq!(program.parent(), Some(folder.path()));
         assert_eq!(program.file_stem().unwrap(), "engine");
-        let error = Engine::start(command, Path::new("unused"), Stdio::null()).err();
-        assert!(error.unwrap().starts_with("The engine could not start"));
+        let error = start_error(command);
+        assert!(error.starts_with("The engine could not start"));
     }
 
     #[test]
     fn an_engine_that_exits_early_is_reported() {
         let command = Command::new(env!("CARGO"));
-        let error = Engine::start(command, Path::new("unused"), Stdio::null()).err();
-        assert_eq!(error.unwrap(), "The engine stopped while starting.");
+        let error = start_error(command);
+        assert_eq!(error, "The engine stopped while starting.");
     }
 }

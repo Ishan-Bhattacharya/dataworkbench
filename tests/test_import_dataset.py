@@ -6,7 +6,8 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from dataworkbench.contracts import ColumnInfo, ErrorCode
+from dataworkbench.contracts import ColumnInfo, ErrorCode, OperationFailedError
+from dataworkbench.operations.import_dataset import copy_source
 from tests.engine import Engine, error_code, imported
 
 ORDERS = pl.DataFrame({"id": [1, 2, 3], "région": ["Nord", None, "東"]})
@@ -156,12 +157,15 @@ def test_a_missing_file_is_reported(engine: Engine, tmp_path: Path) -> None:
     assert error_code(result) is ErrorCode.FILE_NOT_FOUND
 
 
-def test_an_unreadable_file_is_reported(engine: Engine, tmp_path: Path) -> None:
-    """The path exists but cannot be opened. Every system refuses a folder."""
-    source = tmp_path / "folder.csv"
-    source.mkdir()
-    assert error_code(engine.load(source)) is ErrorCode.FILE_UNREADABLE
-    assert engine.published() == []
+def test_an_unreadable_file_is_reported(tmp_path: Path) -> None:
+    """Every system refuses to open a folder as a file."""
+
+    def report(_step: str, _fraction: float | None) -> None:
+        pytest.fail("Nothing was copied.")
+
+    with pytest.raises(OperationFailedError, match="Cannot copy") as failure:
+        _ = copy_source(tmp_path, tmp_path / "copy.csv", report)
+    assert failure.value.error.code is ErrorCode.FILE_UNREADABLE
 
 
 def test_a_failed_metadata_write_removes_the_files(
