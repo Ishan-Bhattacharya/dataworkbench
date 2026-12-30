@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
@@ -23,6 +24,16 @@ function stubGrid(): object {
 }
 
 vi.mock("./grid/DataGrid", stubGrid);
+
+function PlotStub({ label }: { label: string }): ReactElement {
+  return <div role="img" aria-label={label} />;
+}
+
+function stubPlot(): object {
+  return { Plot: PlotStub };
+}
+
+vi.mock("./chart/Plot", stubPlot);
 
 let engine = new FakeEngine();
 
@@ -211,3 +222,113 @@ async function explainsRefusedChange(): Promise<void> {
   expect(screen.queryByRole("button", { name: "Apply change" })).toBeNull();
 }
 test("a refused change cannot be applied", explainsRefusedChange);
+
+async function plotsAndRedraws(): Promise<void> {
+  await openOrders();
+  await press("Plot");
+  await screen.findByRole("img", { name: "Number of rows by region" });
+  screen.getByText("Left out 2 of 8 rows.");
+  type("Show", "sum");
+  await screen.findByRole("img", { name: "Sum of price by region" });
+  type("Colour by", "region");
+  const filters = [{ column: "price", operator: "ge" as const, value: "200" }];
+  useWorkspace.getState().setFilters(filters);
+  const chart = {
+    kind: "bar",
+    x: "region",
+    y: "price",
+    measure: "sum",
+    color: "region",
+  };
+  function redrawn(): void {
+    const last = engine.sent("dataset.chart").at(-1);
+    expect(last?.parameters).toEqual({ chart, filters });
+  }
+  await waitFor(redrawn);
+  await press("Plot");
+  expect(screen.queryByRole("region", { name: "Chart" })).toBeNull();
+}
+test("a chart redraws when choices or filters change", plotsAndRedraws);
+
+async function explainsMissingChart(): Promise<void> {
+  engine.failures.set("dataset.chart", "The values are too far apart.");
+  await openOrders();
+  await press("Plot");
+  await screen.findByText("The values are too far apart.");
+  engine.failures.clear();
+  engine.chart = { ...engine.chart, series: [] };
+  type("Chart type", "histogram");
+  await screen.findByText("There are no values to draw.");
+}
+test("a chart that cannot be drawn says why", explainsMissingChart);
+
+async function cancelsImport(): Promise<void> {
+  engine.imported = false;
+  engine.held.add("dataset.import");
+  show();
+  await press("Import");
+  const strip = await screen.findByRole("region", { name: "Background work" });
+  within(strip).getByText("Copying the file 42%");
+  within(strip).getByText("1:05");
+  await press("Cancel Job dataset.import");
+  function gone(): void {
+    expect(screen.queryByRole("region", { name: "Background work" })).toBeNull();
+  }
+  await waitFor(gone);
+  expect(screen.queryByRole("alert")).toBeNull();
+  screen.getByText("Open a dataset");
+}
+test("an import shows its progress and can be cancelled", cancelsImport);
+
+async function leavesUserInPlace(): Promise<void> {
+  engine.held.add("dataset.import");
+  show();
+  await press("Import");
+  await screen.findByRole("region", { name: "Background work" });
+  await press(/orders\.csv/);
+  await press("Filter");
+  const before = useWorkspace.getState();
+  engine.finishAll();
+  function gone(): void {
+    expect(screen.queryByRole("region", { name: "Background work" })).toBeNull();
+  }
+  await waitFor(gone);
+  expect(useWorkspace.getState()).toBe(before);
+}
+test("a finished import does not interrupt other work", leavesUserInPlace);
+
+async function replacesRunningPreview(): Promise<void> {
+  engine.held.add("clean.remove_duplicates");
+  await openOrders();
+  await press("Remove duplicates");
+  await press("Preview");
+  await screen.findByRole("region", { name: "Background work" });
+  type("Keep", "last");
+  await press("Preview");
+  function replaced(): void {
+    expect(engine.sent("job.cancel")).toHaveLength(1);
+    expect(engine.sent("clean.remove_duplicates")).toHaveLength(2);
+  }
+  await waitFor(replaced);
+  engine.finishAll();
+  await screen.findByRole("button", { name: "Apply change" });
+  expect(engine.sent("clean.remove_duplicates").at(-1)?.parameters["keep"]).toBe(
+    "last",
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+}
+test("editing a form cancels only the preview it replaces", replacesRunningPreview);
+
+async function cancelsPreviewOnLeave(): Promise<void> {
+  engine.held.add("clean.remove_duplicates");
+  await openOrders();
+  await press("Remove duplicates");
+  await press("Preview");
+  await press("Cancel");
+  function cancelled(): void {
+    expect(engine.sent("job.cancel")).toHaveLength(1);
+  }
+  await waitFor(cancelled);
+  expect(screen.queryByRole("alert")).toBeNull();
+}
+test("leaving a form cancels its running preview", cancelsPreviewOnLeave);

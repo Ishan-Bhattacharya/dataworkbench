@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from dataworkbench.__main__ import ACCESS_VARIABLE, main
 from dataworkbench.api import create_app
 from dataworkbench.contracts import OperationResult
-from tests.engine import Engine
+from tests.engine import JOBS, Engine
 
 HEADERS = {"Authorization": "Bearer example"}
 
@@ -23,7 +23,7 @@ HEADERS = {"Authorization": "Bearer example"}
 @pytest.fixture
 def client(engine: Engine) -> Generator[TestClient]:
     """Provide a client that has not authenticated."""
-    app = create_app(engine.storage, engine.metadata, "example")
+    app = create_app(engine.storage, engine.metadata, JOBS, "example")
     with TestClient(app) as opened:
         yield opened
 
@@ -61,12 +61,15 @@ def test_operations_are_discoverable(client: TestClient) -> None:
         "dataset.list": "list",
         "dataset.read_page": "read",
         "dataset.profile_column": "read",
+        "dataset.chart": "read",
         "clean.fill_blanks": "modify",
         "clean.remove_duplicates": "modify",
         "clean.change_type": "modify",
         "dataset.history": "read",
         "dataset.undo": "restore",
         "dataset.redo": "restore",
+        "job.list": "list",
+        "job.cancel": "control",
     }
     assert body[2]["parameter_schema"]["properties"]["limit"]["maximum"] == 1000
 

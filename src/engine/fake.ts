@@ -1,6 +1,13 @@
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
-import type { ChangeData, OperationId, Parameters, ProfileData } from "./contracts";
+import type {
+  ChangeData,
+  ChartData,
+  JobInfo,
+  OperationId,
+  Parameters,
+  ProfileData,
+} from "./contracts";
 
 export interface SentCall {
   operationId: OperationId;
@@ -36,6 +43,16 @@ export const PROFILE: ProfileData = {
   },
 };
 
+export const CHART: ChartData = {
+  axis: "category",
+  matching_rows: 8,
+  plotted_rows: 6,
+  categories: ["South", "East"],
+  series: [
+    { group: "all", name: null, x: ["South", "East"], y: [1600, 570], x_end: [] },
+  ],
+};
+
 const CHANGE: ChangeData = {
   rows_before: 8,
   rows_after: 8,
@@ -45,12 +62,17 @@ const CHANGE: ChangeData = {
   sample: [{ row_id: 2, before: [null], after: [320] }],
 };
 
+type Finish = (result: object) => void;
+
 export class FakeEngine {
   readonly calls: SentCall[] = [];
   readonly failures = new Map<string, string>();
   picked: string | null = "/data/orders.csv";
   version = 1;
+  chart = CHART;
   imported = true;
+  readonly held = new Set<OperationId>();
+  private readonly working = new Map<string, { job: JobInfo; finish: Finish }>();
 
   install(): void {
     mockWindows("main");
@@ -69,12 +91,62 @@ export class FakeEngine {
     return this.calls.filter(matches);
   }
 
+  finishAll(): void {
+    this.held.clear();
+    for (const { job, finish } of this.working.values()) {
+      finish(this.respond(this.callOf(job)));
+    }
+    this.working.clear();
+  }
+
+  private callOf({ job_id }: JobInfo): SentCall {
+    const call = this.calls[Number(job_id)];
+    if (call === undefined) {
+      throw new Error("unknown job");
+    }
+    return call;
+  }
+
+  private hold(call: SentCall): Promise<object> {
+    const job_id = this.calls.indexOf(call).toString();
+    const job: JobInfo = {
+      job_id,
+      operation_id: call.operationId,
+      dataset_id: call.datasetId,
+      title: `Job ${call.operationId}`,
+      step: "Copying the file",
+      fraction: 0.426,
+      seconds: 65,
+    };
+    const { working } = this;
+    function wait(finish: Finish): void {
+      working.set(job_id, { job, finish });
+    }
+    return new Promise(wait);
+  }
+
+  private cancel(id: string): void {
+    const error = { code: "cancelled", message: "The work was cancelled." };
+    this.working.get(id)?.finish({ data: null, error });
+    this.working.delete(id);
+  }
+
   private receive(command: string, payload: unknown): unknown {
     if (command === "plugin:dialog|open") {
       return this.picked;
     }
     const { call } = payload as { call: SentCall };
     this.calls.push(call);
+    if (this.held.has(call.operationId) && call.executionMode !== "discard") {
+      return this.hold(call);
+    }
+    if (call.operationId === "job.cancel") {
+      this.cancel(String(call.parameters["job_id"]));
+    }
+    return this.respond(call);
+  }
+
+  private respond(call: SentCall): object {
     const problem = this.failures.get(call.operationId);
     const base = { dataset_id: "d1", preview_id: null, warnings: [] };
     if (problem !== undefined) {
@@ -85,6 +157,9 @@ export class FakeEngine {
   }
 
   private follow(call: SentCall): object {
+    if (call.operationId === "dataset.chart") {
+      return { warnings: ["Left out 2 of 8 rows."] };
+    }
     if (call.executionMode === "preview") {
       return { preview_id: "p1", warnings: ["Careful."] };
     }
@@ -104,6 +179,13 @@ export class FakeEngine {
     if (operationId === "dataset.list") {
       return { datasets: this.datasets() };
     }
+    if (operationId === "job.list") {
+      const jobs = [];
+      for (const { job } of this.working.values()) {
+        jobs.push(job);
+      }
+      return { jobs };
+    }
     if (operationId === "dataset.read_page") {
       const columns = [PROFILE.column, { name: "region", dtype: "String" }];
       const rows = [[250, "East"]];
@@ -111,6 +193,9 @@ export class FakeEngine {
     }
     if (operationId === "dataset.profile_column") {
       return PROFILE;
+    }
+    if (operationId === "dataset.chart") {
+      return this.chart;
     }
     return CHANGE;
   }

@@ -54,6 +54,33 @@ export interface ProfileData {
   numeric: NumericSummary | null;
 }
 
+export type ChartKind = "bar" | "line" | "scatter" | "histogram";
+export type Measure = "count" | "sum" | "mean" | "median" | "min" | "max";
+
+export interface ChartSpec {
+  kind: ChartKind;
+  x: string;
+  y?: string;
+  measure?: Measure;
+  color?: string;
+}
+
+export interface ChartSeries {
+  group: "all" | "value" | "other";
+  name: Json;
+  x: Json[];
+  y: Json[];
+  x_end: Json[];
+}
+
+export interface ChartData {
+  axis: "category" | "number" | "time";
+  matching_rows: number;
+  plotted_rows: number;
+  categories: Json[];
+  series: ChartSeries[];
+}
+
 export interface SampleRow {
   row_id: number;
   before: Json[];
@@ -69,16 +96,29 @@ export interface ChangeData {
   sample: SampleRow[];
 }
 
+export interface JobInfo {
+  job_id: string;
+  operation_id: string;
+  dataset_id: string | null;
+  title: string;
+  step: string;
+  fraction: number | null;
+  seconds: number;
+}
+
 export interface Results {
   "dataset.import": { row_count: number; columns: ColumnInfo[] };
   "dataset.list": { datasets: DatasetSummary[] };
   "dataset.read_page": PageData;
   "dataset.profile_column": ProfileData;
+  "dataset.chart": ChartData;
   "dataset.undo": { current_version: number };
   "dataset.redo": { current_version: number };
   "clean.fill_blanks": ChangeData;
   "clean.remove_duplicates": ChangeData;
   "clean.change_type": ChangeData;
+  "job.list": { jobs: JobInfo[] };
+  "job.cancel": Record<string, never>;
 }
 
 export type OperationId = keyof Results;

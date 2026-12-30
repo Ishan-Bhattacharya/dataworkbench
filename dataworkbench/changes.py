@@ -3,6 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 from uuid import uuid4
 
 import polars as pl
@@ -17,6 +18,7 @@ from dataworkbench.contracts import (
     ExecutionMode,
     OperationFailedError,
 )
+from dataworkbench.jobs import Report
 from dataworkbench.json_values import to_json
 from dataworkbench.metadata import Content
 from dataworkbench.previews import Preview
@@ -63,6 +65,23 @@ class CommitData(Contract):
     columns: list[ColumnInfo]
 
 
+@dataclass(frozen=True)
+class Files:
+    """Where a change reads from and writes to."""
+
+    source: Path
+    output: Path
+
+
+@dataclass(frozen=True)
+class Computed:
+    """What a worker found out about a change."""
+
+    data: ChangeData
+    content: Content
+    warnings: list[str]
+
+
 type Transform[P] = Callable[[pl.LazyFrame, P], Change]
 
 
@@ -99,40 +118,57 @@ def content_of(frame: pl.LazyFrame) -> Content:
     return Content(row_count, columns)
 
 
-def preview[P: Contract](
-    transform: Transform[P], context: ExecutionContext, parameters: P
-) -> Outcome:
-    """Compute a change in full without touching the dataset."""
-    version = context.require_target()
-    context.metadata.require_current(version.dataset_id, version.number)
-    source = context.storage.version_path(version.dataset_id, version.number)
-    before = pl.scan_parquet(source)
-    preview_id = str(uuid4())
-    output = context.storage.preview_path(preview_id)
+def compute[P: Contract](
+    transform: Transform[P], files: Files, parameters: P, report: Report
+) -> Computed:
+    """Apply a change. Runs in a worker and only writes the staged output."""
+    report("Calculating", None)
+    before = pl.scan_parquet(files.source)
     try:
         change = transform(before, parameters)
-        change.frame.sink_parquet(output)
+        change.frame.sink_parquet(files.output)
     except PolarsError as error:
-        output.unlink(missing_ok=True)
         raise OperationFailedError(
             ErrorCode.CHANGE_FAILED, f"The change could not be applied: {error}"
         ) from error
-    after = pl.scan_parquet(output)
+    report("Preparing the preview", None)
+    after = pl.scan_parquet(files.output)
     content = content_of(after)
     data = ChangeData(
-        rows_before=version.row_count,
+        rows_before=before.select(pl.len()).collect().item(),
         rows_after=content.row_count,
         affected_rows=len(change.affected),
         columns=list(content.columns),
         sample_columns=list(change.shown),
         sample=sample(before, after, change),
     )
-    context.previews.add(Preview(preview_id, context.request, content))
+    return Computed(data, content, list(change.warnings))
+
+
+def preview[P: Contract](
+    transform: Transform[P], context: ExecutionContext, parameters: P
+) -> Outcome:
+    """Compute a change in full without touching the dataset."""
+    version = context.require_target()
+    context.metadata.require_current(version.dataset_id, version.number)
+    preview_id = str(uuid4())
+    files = Files(
+        context.storage.version_path(version.dataset_id, version.number),
+        context.storage.preview_path(preview_id),
+    )
+    name = context.request.operation_id.rpartition(".")[2].replace("_", " ")
+    work = partial(compute, transform, files, parameters)
+    try:
+        computed = context.jobs.run(context.request, f"Preview: {name}", work)
+    except OperationFailedError:
+        files.output.unlink(missing_ok=True)
+        raise
+    context.previews.add(Preview(preview_id, context.request, computed.content))
     return Outcome(
-        data.model_dump(mode="json"),
+        computed.data.model_dump(mode="json"),
         version.dataset_id,
         preview_id=preview_id,
-        warnings=change.warnings,
+        warnings=computed.warnings,
     )
 
 

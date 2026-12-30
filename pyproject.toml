@@ -84,6 +84,8 @@ filterwarnings = ["error"]
 
 [tool.coverage.run]
 branch = true
+concurrency = ["multiprocessing", "thread"]
+parallel = true
 source = ["."]
 omit = ["databench-dev/*", "graphify-out/*", "node_modules/*", ".venv/*", "tests/*"]
 

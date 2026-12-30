@@ -13,6 +13,7 @@ from dataworkbench.contracts import (
     OperationFailedError,
     OperationRequest,
 )
+from dataworkbench.jobs import Jobs
 from dataworkbench.metadata import MetadataStore, VersionRecord
 from dataworkbench.previews import PreviewStore
 from dataworkbench.storage import Storage
@@ -26,6 +27,7 @@ class ExecutionContext:
     storage: Storage
     metadata: MetadataStore
     previews: PreviewStore
+    jobs: Jobs
     target: VersionRecord | None = None
 
     def require_target(self) -> VersionRecord:

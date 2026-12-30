@@ -1,5 +1,6 @@
 import { create, type StoreApi } from "zustand";
 
+import { DEFAULT_CHOICES, type ChartChoices } from "../chart/choices";
 import type { Filter, SortKey } from "../engine/contracts";
 
 export type Panel = "profile" | "fill" | "duplicates" | "type";
@@ -11,6 +12,8 @@ interface Workspace {
   sort: SortKey[];
   panel: Panel;
   filtering: boolean;
+  charting: boolean;
+  chart: ChartChoices;
   problem: string | null;
   open: (datasetId: string) => void;
   selectColumn: (column: string) => void;
@@ -18,6 +21,8 @@ interface Workspace {
   setSort: (sort: SortKey[]) => void;
   show: (panel: Panel) => void;
   toggleFiltering: () => void;
+  toggleCharting: () => void;
+  choose: (changes: Partial<ChartChoices>) => void;
   report: (problem: string | null) => void;
 }
 
@@ -28,12 +33,17 @@ export const EMPTY = {
   sort: [],
   panel: "profile",
   filtering: false,
+  charting: false,
+  chart: DEFAULT_CHOICES,
   problem: null,
 } satisfies Partial<Workspace>;
 
 function build(set: StoreApi<Workspace>["setState"]): Workspace {
   function flip({ filtering }: Workspace): Partial<Workspace> {
     return { filtering: !filtering };
+  }
+  function flipChart({ charting }: Workspace): Partial<Workspace> {
+    return { charting: !charting };
   }
   return {
     ...EMPTY,
@@ -54,6 +64,15 @@ function build(set: StoreApi<Workspace>["setState"]): Workspace {
     },
     toggleFiltering() {
       set(flip);
+    },
+    toggleCharting() {
+      set(flipChart);
+    },
+    choose(changes) {
+      function merge({ chart }: Workspace): Partial<Workspace> {
+        return { chart: { ...chart, ...changes } };
+      }
+      set(merge);
     },
     report(problem) {
       set({ problem });

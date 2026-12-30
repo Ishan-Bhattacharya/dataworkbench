@@ -20,7 +20,7 @@ from dataworkbench.registry import (
     OperationRegistry,
     Outcome,
 )
-from tests.engine import Engine, error_code, open_engine
+from tests.engine import JOBS, Engine, error_code, open_engine
 
 
 class DivideParameters(Contract):
@@ -115,6 +115,7 @@ def test_a_handler_cannot_use_a_target_it_did_not_receive(engine: Engine) -> Non
         engine.storage,
         engine.metadata,
         PreviewStore(engine.storage),
+        JOBS,
     )
     with pytest.raises(OperationFailedError, match="input version are required"):
         _ = context.require_target()

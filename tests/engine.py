@@ -13,12 +13,15 @@ from dataworkbench.contracts import (
     RequestSource,
 )
 from dataworkbench.interconnect import Interconnect
+from dataworkbench.jobs import Jobs
 from dataworkbench.metadata import MetadataStore
 from dataworkbench.operations import build_registry
 from dataworkbench.operations.import_dataset import ImportData
 from dataworkbench.operations.read_page import PageData
 from dataworkbench.registry import OperationRegistry
 from dataworkbench.storage import Storage
+
+JOBS = Jobs()
 
 
 @dataclass(frozen=True)
@@ -82,12 +85,15 @@ class Engine:
         self.storage.close()
 
 
-def open_engine(root: Path, registry: OperationRegistry | None = None) -> Engine:
+def open_engine(
+    root: Path, registry: OperationRegistry | None = None, jobs: Jobs = JOBS
+) -> Engine:
     """Open a workspace with the built-in or the given operations."""
     storage = Storage(root)
     metadata = MetadataStore(storage.metadata_path)
     chosen = registry or build_registry()
-    return Engine(root, storage, metadata, Interconnect(chosen, storage, metadata))
+    interconnect = Interconnect(chosen, storage, metadata, jobs)
+    return Engine(root, storage, metadata, interconnect)
 
 
 def error_code(result: OperationResult) -> ErrorCode:

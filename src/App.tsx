@@ -5,6 +5,7 @@ import { Group, Panel, Separator } from "react-resizable-panels";
 import { describeError } from "./engine/client";
 import type { DatasetSummary } from "./engine/contracts";
 import { useDatasets } from "./engine/queries";
+import { JobStrip } from "./jobs/JobStrip";
 import { DatasetView } from "./workspace/DatasetView";
 import { Sidebar } from "./workspace/Sidebar";
 import { useWorkspace } from "./workspace/store";
@@ -68,6 +69,7 @@ function Workspace({ datasets }: { datasets: DatasetSummary[] }): ReactElement {
           <main className="h-full">{main}</main>
         </Panel>
       </Group>
+      <JobStrip />
     </div>
   );
 }

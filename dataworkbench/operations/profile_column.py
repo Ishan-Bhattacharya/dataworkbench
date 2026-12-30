@@ -62,17 +62,25 @@ class ProfileData(Contract):
     numeric: NumericSummary | None = None
 
 
-def histogram(values: pl.Series) -> list[Bin]:
-    """Count finite values in equal-width bars."""
-    finite = values.filter(values.is_finite())
-    if finite.is_empty():
-        return []
+def extent(numbers: pl.Series) -> tuple[float, float]:
+    """Return the lowest and highest of some numbers."""
     low, high = (
-        finite
+        numbers
         .to_frame(VALUE)
         .select(low=pl.col(VALUE).min(), high=pl.col(VALUE).max())
         .row(0)
     )
+    return low, high
+
+
+def histogram(
+    values: pl.Series, limits: tuple[float, float] | None = None
+) -> list[Bin]:
+    """Count finite values in equal-width bars, within their extent by default."""
+    finite = values.filter(values.is_finite())
+    if finite.is_empty():
+        return []
+    low, high = limits or extent(finite)
     width = (high - low) / BINS
     if width == 0:
         return [Bin(start=low, end=high, count=len(finite))]

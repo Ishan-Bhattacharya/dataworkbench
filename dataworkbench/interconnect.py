@@ -15,6 +15,7 @@ from dataworkbench.contracts import (
     RequestSource,
     ResultStatus,
 )
+from dataworkbench.jobs import Jobs
 from dataworkbench.metadata import MetadataStore, VersionRecord
 from dataworkbench.previews import PreviewStore
 from dataworkbench.registry import ExecutionContext, OperationRegistry
@@ -54,10 +55,11 @@ def enforce_policy(request: OperationRequest, effect: EffectType) -> None:
             " directly.",
         )
     commits = request.execution_mode is ExecutionMode.COMMIT
-    changes_dataset = commits or effect is EffectType.RESTORE
-    if changes_dataset and request.source is not RequestSource.GUI:
+    needs_user = commits or effect in {EffectType.RESTORE, EffectType.CONTROL}
+    if needs_user and request.source is not RequestSource.GUI:
         raise OperationFailedError(
-            ErrorCode.APPROVAL_REQUIRED, "Only the user can change the dataset."
+            ErrorCode.APPROVAL_REQUIRED,
+            "Only the user can change a dataset or cancel work.",
         )
 
 
@@ -65,13 +67,18 @@ class Interconnect:
     """Resolves, validates and runs operation requests."""
 
     def __init__(
-        self, registry: OperationRegistry, storage: Storage, metadata: MetadataStore
+        self,
+        registry: OperationRegistry,
+        storage: Storage,
+        metadata: MetadataStore,
+        jobs: Jobs,
     ) -> None:
         """Bind the registry to one open workspace."""
         super().__init__()
         self._registry = registry
         self._storage = storage
         self._metadata = metadata
+        self._jobs = jobs
         self._previews = PreviewStore(storage)
 
     def submit(self, request: OperationRequest) -> OperationResult:
@@ -99,7 +106,12 @@ class Interconnect:
         target = self._resolve(request, operation.effect)
         outcome = operation.execute(
             ExecutionContext(
-                request, self._storage, self._metadata, self._previews, target
+                request,
+                self._storage,
+                self._metadata,
+                self._previews,
+                self._jobs,
+                target,
             )
         )
         return OperationResult(
@@ -117,7 +129,11 @@ class Interconnect:
         self, request: OperationRequest, effect: EffectType
     ) -> VersionRecord | None:
         dataset, version = request.dataset_id, request.input_version
-        takes_none = effect in {EffectType.CREATE, EffectType.LIST}
+        takes_none = effect in {
+            EffectType.CREATE,
+            EffectType.LIST,
+            EffectType.CONTROL,
+        }
         if takes_none and dataset is None and version is None:
             return None
         if takes_none or dataset is None or version is None:

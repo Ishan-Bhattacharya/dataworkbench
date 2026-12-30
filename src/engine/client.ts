@@ -16,6 +16,8 @@ interface Options {
 
 export type Success<Data> = OperationResult<Data> & { data: Data };
 
+export class CancelledError extends Error {}
+
 export async function run<Id extends OperationId>(
   operationId: Id,
   parameters: Parameters,
@@ -30,6 +32,9 @@ export async function run<Id extends OperationId>(
     previewId: previewId ?? null,
   };
   const result = await invoke<OperationResult<Results[Id]>>("submit", { call });
+  if (result.error?.code === "cancelled") {
+    throw new CancelledError(result.error.message);
+  }
   if (result.data === null) {
     throw new Error(result.error?.message ?? "The operation failed.");
   }

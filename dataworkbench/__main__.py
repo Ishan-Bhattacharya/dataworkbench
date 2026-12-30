@@ -12,6 +12,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from dataworkbench.api import create_app
+from dataworkbench.jobs import Jobs
 from dataworkbench.metadata import MetadataStore
 from dataworkbench.storage import Storage
 
@@ -39,20 +40,21 @@ def parse(argv: Sequence[str]) -> Arguments:
     return parser.parse_args(argv, namespace=Arguments())
 
 
-def stop_with_parent(server: uvicorn.Server) -> None:
+def stop_with_parent(server: uvicorn.Server, jobs: Jobs) -> None:
     """Stop the server once the process that started it closes the pipe or dies."""
     _ = sys.stdin.read()
+    jobs.close()
     server.should_exit = True
 
 
-def serve(app: FastAPI, port: int, *, managed: bool) -> None:
+def serve(app: FastAPI, jobs: Jobs, port: int, *, managed: bool) -> None:
     """Listen on the loopback interface until told to stop."""
     with socket.create_server(("127.0.0.1", port)) as listener:
         server = uvicorn.Server(uvicorn.Config(app, access_log=not managed))
         if managed:
             _ = sys.stdout.write(f"{listener.getsockname()[1]}\n")
             _ = sys.stdout.flush()
-            Thread(target=stop_with_parent, args=(server,), daemon=True).start()
+            Thread(target=stop_with_parent, args=(server, jobs), daemon=True).start()
         server.run(sockets=[listener])
 
 
@@ -64,10 +66,13 @@ def main(argv: Sequence[str]) -> None:
         sys.exit(f"Set {ACCESS_VARIABLE} before starting the engine.")
     storage = Storage(arguments.workspace)
     metadata = MetadataStore(storage.metadata_path)
+    jobs = Jobs()
     try:
-        app = create_app(storage, metadata, token)
-        serve(app, arguments.port, managed=arguments.managed)
+        jobs.warm()
+        app = create_app(storage, metadata, jobs, token)
+        serve(app, jobs, arguments.port, managed=arguments.managed)
     finally:
+        jobs.close()
         metadata.close()
         storage.close()
 

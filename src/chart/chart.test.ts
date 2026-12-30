@@ -1,0 +1,131 @@
+import { expect, test } from "vitest";
+
+import type { ChartData, ColumnInfo } from "../engine/contracts";
+import { DEFAULT_CHOICES, titleOf, toSpec } from "./choices";
+import { toFigure } from "./figure";
+
+const COLUMNS: ColumnInfo[] = [
+  { name: "id", dtype: "Int64" },
+  { name: "day", dtype: "Date" },
+  { name: "clock", dtype: "Time" },
+  { name: "region", dtype: "String" },
+  { name: "tags", dtype: "List(String)" },
+];
+
+function startsUseful(): void {
+  const bar = toSpec(DEFAULT_CHOICES, COLUMNS, null);
+  expect(bar).toEqual({ kind: "bar", x: "region", measure: "count" });
+  const line = toSpec({ ...DEFAULT_CHOICES, kind: "line" }, COLUMNS, "clock");
+  expect(line?.x).toBe("day");
+}
+test("the first chart uses a fitting column", startsUseful);
+
+function followsSelection(): void {
+  expect(toSpec(DEFAULT_CHOICES, COLUMNS, "id")?.x).toBe("id");
+  const chosen = { ...DEFAULT_CHOICES, x: "day" };
+  expect(toSpec(chosen, COLUMNS, "id")?.x).toBe("day");
+  expect(toSpec(DEFAULT_CHOICES, COLUMNS, "tags")?.x).toBe("region");
+}
+test("the chart follows the selected column until one is chosen", followsSelection);
+
+function dropsMissingColumns(): void {
+  const old = {
+    ...DEFAULT_CHOICES,
+    measure: "sum" as const,
+    x: "gone",
+    y: "region",
+    color: "gone",
+  };
+  expect(toSpec(old, COLUMNS, null)).toEqual({
+    kind: "bar",
+    x: "region",
+    y: "id",
+    measure: "sum",
+  });
+  const text = [{ name: "region", dtype: "String" }];
+  expect(toSpec(old, text, null)).toBeNull();
+  expect(toSpec({ ...old, kind: "histogram" }, text, null)).toBeNull();
+}
+test("columns that vanished or changed type are replaced", dropsMissingColumns);
+
+function namesCharts(): void {
+  const total = { kind: "bar", x: "region", y: "id", measure: "sum" } as const;
+  expect(titleOf({ ...total, color: "day" })).toBe(
+    "Sum of id by region, coloured by day",
+  );
+  expect(titleOf({ kind: "scatter", x: "a", y: "b" })).toBe("b against a");
+  expect(titleOf({ kind: "histogram", x: "a" })).toBe("Distribution of a");
+}
+test("titles say what is drawn", namesCharts);
+
+const SPLIT: ChartData = {
+  axis: "category",
+  matching_rows: 3,
+  plotted_rows: 3,
+  categories: ["<b>x</b>"],
+  series: [
+    {
+      group: "value",
+      name: "Other",
+      x: ["<b>x</b>"],
+      y: ["9223372036854775808"],
+      x_end: [],
+    },
+    { group: "value", name: null, x: ["<b>x</b>"], y: [1], x_end: [] },
+    { group: "other", name: null, x: ["<b>x</b>"], y: [1], x_end: [] },
+  ],
+};
+
+function drawsBars(): void {
+  const spec = { kind: "bar", x: "r", y: "n", measure: "sum", color: "c" } as const;
+  const { data, layout } = toFigure(SPLIT, spec);
+  expect(data).toMatchObject([
+    {
+      name: "Other",
+      hovertext: [expect.stringContaining("n: 9223372036854775808<br>c: Other")],
+    },
+    { name: "Blank" },
+    { name: "All other values", marker: { color: "#98a1b5" } },
+  ]);
+  expect(layout).toMatchObject({
+    barmode: "relative",
+    showlegend: true,
+    xaxis: { type: "category", ticktext: ["&lt;b&gt;x&lt;/b&gt;"] },
+  });
+  const average = toFigure(SPLIT, { ...spec, measure: "mean" });
+  expect(average.layout.barmode).toBe("group");
+}
+test("bars keep exact values, group names and literal text", drawsBars);
+
+function placesBins(): void {
+  const series = { group: "all", name: null } as const;
+  const bins = { ...series, x: [0, 10], x_end: [10, 20], y: [3, 4] };
+  const chart: ChartData = { ...SPLIT, axis: "number", categories: [], series: [bins] };
+  const spec = { kind: "histogram", x: "n" } as const;
+  expect(toFigure(chart, spec).data).toMatchObject([
+    { x: [5, 15], width: [10, 10], y: [3, 4] },
+  ]);
+  const single = { ...chart, series: [{ ...bins, x: [7], x_end: [7], y: [3] }] };
+  expect(toFigure(single, spec).data[0]).not.toHaveProperty("width");
+}
+test("histogram bars cover their intervals", placesBins);
+
+function keepsLocalTime(): void {
+  const at = ["2024-01-01T05:30:00+05:30", "2024-01-02"];
+  const chart: ChartData = {
+    ...SPLIT,
+    axis: "time",
+    series: [{ group: "all", name: null, x: at, y: [1, 2], x_end: [] }],
+  };
+  const { data } = toFigure(chart, { kind: "line", x: "at", measure: "count" });
+  expect(data).toMatchObject([{ x: ["2024-01-01T05:30:00", "2024-01-02"] }]);
+}
+test("times are drawn as the column shows them", keepsLocalTime);
+
+function shortensNames(): void {
+  const names = ["Customer with a long name 17", "Customer with a long name 18"];
+  const chart: ChartData = { ...SPLIT, categories: names, series: [] };
+  const { layout } = toFigure(chart, { kind: "bar", x: "who", measure: "count" });
+  expect(layout.xaxis?.ticktext).toEqual(["Customer … name 17", "Customer … name 18"]);
+}
+test("long names that start alike stay distinct", shortensNames);

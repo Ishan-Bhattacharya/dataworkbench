@@ -1,4 +1,5 @@
 import {
+  ChartColumn,
   Filter as FilterIcon,
   PaintBucket,
   Redo2,
@@ -43,7 +44,7 @@ function toTool(tool: (typeof TOOLS)[number]): ReactElement {
 }
 
 function DatasetTools({ dataset }: { dataset: DatasetSummary }): ReactElement {
-  const { filtering, toggleFiltering } = useWorkspace();
+  const { filtering, toggleFiltering, charting, toggleCharting } = useWorkspace();
   const { mutate, isPending } = useRestore({
     datasetId: dataset.dataset_id,
     version: dataset.current_version,
@@ -68,6 +69,15 @@ function DatasetTools({ dataset }: { dataset: DatasetSummary }): ReactElement {
         Filter
       </button>
       {TOOLS.map(toTool)}
+      <button
+        type="button"
+        className="button"
+        aria-pressed={charting}
+        onClick={toggleCharting}
+      >
+        <ChartColumn size={15} />
+        Plot
+      </button>
       <button
         type="button"
         className="button"

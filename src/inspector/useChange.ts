@@ -1,9 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { run, type Success } from "../engine/client";
+import { CancelledError, run, type Success } from "../engine/client";
 import type { ChangeData, CleaningId, Parameters, Target } from "../engine/contracts";
-import { useRefreshDatasets } from "../engine/queries";
+import { cancelPreviews, JOB_KEY, useRefreshDatasets } from "../engine/queries";
 import { useWorkspace } from "../workspace/store";
 
 interface Previewed {
@@ -27,13 +27,38 @@ export function useChange(operationId: CleaningId, target: Target): ChangeContro
   const { show } = useWorkspace();
   const refresh = useRefreshDatasets();
   const open = useRef<Previewed | null>(null);
+  const attempt = useRef(0);
+  const computing = useRef(false);
+  const stopping = useRef(Promise.resolve());
 
-  async function compute(parameters: Parameters): Promise<Success<ChangeData>> {
-    const result = await run(operationId, parameters, { target, mode: "preview" });
-    if (result.preview_id !== null) {
-      open.current = { parameters, previewId: result.preview_id };
+  async function request(parameters: Parameters): Promise<Success<ChangeData>> {
+    const current = attempt.current;
+    await stopping.current;
+    if (current !== attempt.current) {
+      throw new CancelledError();
     }
+    const result = await run(operationId, parameters, { target, mode: "preview" });
+    if (result.preview_id === null) {
+      return result;
+    }
+    const previewed = { parameters, previewId: result.preview_id };
+    if (current !== attempt.current) {
+      forget(previewed);
+      throw new CancelledError();
+    }
+    open.current = previewed;
     return result;
+  }
+  async function compute(parameters: Parameters): Promise<Success<ChangeData>> {
+    const current = attempt.current;
+    computing.current = true;
+    try {
+      return await request(parameters);
+    } finally {
+      if (current === attempt.current) {
+        computing.current = false;
+      }
+    }
   }
   async function apply(): Promise<void> {
     if (open.current === null) {
@@ -45,21 +70,23 @@ export function useChange(operationId: CleaningId, target: Target): ChangeContro
     await refresh();
     show("profile");
   }
+  function forget({ parameters, previewId }: Previewed): void {
+    const options = { target, mode: "discard", previewId } as const;
+    run(operationId, parameters, options).catch(ignore);
+  }
   function drop(): void {
-    if (open.current === null) {
-      return;
+    attempt.current += 1;
+    if (computing.current) {
+      computing.current = false;
+      stopping.current = cancelPreviews(target.datasetId).catch(ignore);
     }
-    const { parameters, previewId } = open.current;
-    open.current = null;
-    const dropped = run(operationId, parameters, {
-      target,
-      mode: "discard",
-      previewId,
-    });
-    dropped.catch(ignore);
+    if (open.current !== null) {
+      forget(open.current);
+      open.current = null;
+    }
   }
 
-  const previewing = useMutation({ mutationFn: compute });
+  const previewing = useMutation({ mutationKey: JOB_KEY, mutationFn: compute });
   const committing = useMutation({ mutationFn: apply, onError: previewing.reset });
 
   function dropOnLeave(): () => void {

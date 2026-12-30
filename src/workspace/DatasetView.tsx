@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 
+import { ChartPanel } from "../chart/ChartPanel";
 import type { DatasetSummary } from "../engine/contracts";
 import { useFirstPage, type View } from "../engine/queries";
 import { DataGrid } from "../grid/DataGrid";
@@ -30,7 +31,7 @@ function Inspector({ view }: { view: View }): ReactElement {
 }
 
 export function DatasetView({ dataset }: { dataset: DatasetSummary }): ReactElement {
-  const { filters, sort, filtering } = useWorkspace();
+  const { filters, sort, filtering, charting } = useWorkspace();
   const view: View = {
     target: { datasetId: dataset.dataset_id, version: dataset.current_version },
     filters,
@@ -41,16 +42,32 @@ export function DatasetView({ dataset }: { dataset: DatasetSummary }): ReactElem
   if (filtering && data !== undefined) {
     form = <FilterForm columns={data.columns} />;
   }
+  let chart: ReactElement | null = null;
+  if (charting && data !== undefined) {
+    chart = (
+      <>
+        <Separator className="h-px bg-line" />
+        <Panel id="chart" defaultSize="50" minSize="25">
+          <ChartPanel view={view} columns={data.columns} />
+        </Panel>
+      </>
+    );
+  }
   return (
     <Group orientation="horizontal" className="h-full">
       <Panel minSize="40">
-        <div className="flex h-full flex-col">
-          {form}
-          <FilterChips />
-          <div className="min-h-0 flex-1">
-            <DataGrid view={view} />
-          </div>
-        </div>
+        <Group orientation="vertical" className="h-full">
+          <Panel id="grid" minSize="25">
+            <div className="flex h-full flex-col">
+              {form}
+              <FilterChips />
+              <div className="min-h-0 flex-1">
+                <DataGrid view={view} />
+              </div>
+            </div>
+          </Panel>
+          {chart}
+        </Group>
       </Panel>
       <Separator className="w-px bg-line" />
       <Panel defaultSize="26" minSize="18">

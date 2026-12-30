@@ -1,6 +1,6 @@
 # DataWorkbench AI
 
-A local-first desktop IDE for structured data analysis. This is early work. The desktop app imports CSV, TSV and Parquet files, shows them in a grid, filters and sorts rows, profiles columns, and fills blanks, removes duplicates or changes types with a preview and undo. Charts, pipelines, the AI copilot and an installer do not exist yet.
+A local-first desktop IDE for structured data analysis. This is early work. The desktop app imports CSV, TSV and Parquet files, shows them in a grid, filters and sorts rows, profiles columns, draws charts, and fills blanks, removes duplicates or changes types with a preview and undo. Imports and previews run in the background and can be cancelled. Pipelines, the AI copilot and an installer do not exist yet.
 
 ## Run the app
 
@@ -84,6 +84,15 @@ A change takes two requests:
 A commit fails if the dataset changed after the preview. Each dataset has one open preview, and previews do not survive a restart.
 
 `dataset.undo` and `dataset.redo` move between versions, and `dataset.history` lists them. No version is deleted, so each one uses disk space. Requests whose source is `ai` can preview but not commit, undo or redo.
+
+### Background jobs
+
+Imports and cleaning previews run in separate processes, two at a time; others wait. The request returns when its work is done. Meanwhile:
+
+- `job.list` returns every waiting or running job with its `title`, `step`, `seconds` and `fraction`. The fraction is null when progress cannot be measured.
+- `job.cancel` takes a `job_id` and stops that job. Its request fails with the code `cancelled`, and its unfinished files are deleted. Requests whose source is `ai` cannot cancel jobs.
+
+Stopping the engine through its managed mode cancels every job.
 
 ## Develop
 

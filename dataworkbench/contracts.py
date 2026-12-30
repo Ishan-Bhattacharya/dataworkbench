@@ -13,6 +13,7 @@ class EffectType(StrEnum):
     LIST = "list"
     MODIFY = "modify"
     RESTORE = "restore"
+    CONTROL = "control"
 
 
 class ExecutionMode(StrEnum):
@@ -43,6 +44,7 @@ class ErrorCode(StrEnum):
     """Stable identifiers for every failure a caller can receive."""
 
     APPROVAL_REQUIRED = "approval_required"
+    CANCELLED = "cancelled"
     CHANGE_FAILED = "change_failed"
     COLUMN_NOT_FOUND = "column_not_found"
     CONVERSION_FAILED = "conversion_failed"
@@ -51,11 +53,14 @@ class ErrorCode(StrEnum):
     FILE_NOT_FOUND = "file_not_found"
     FILE_UNREADABLE = "file_unreadable"
     INTERNAL = "internal"
+    INVALID_CHART = "invalid_chart"
     INVALID_FILTER = "invalid_filter"
     INVALID_MODE = "invalid_mode"
     INVALID_PARAMETERS = "invalid_parameters"
     INVALID_SCOPE = "invalid_scope"
     INVALID_SORT = "invalid_sort"
+    JOB_NOT_FOUND = "job_not_found"
+    JOB_STOPPED = "job_stopped"
     NO_VERSION_TO_RESTORE = "no_version_to_restore"
     OPERATION_NOT_FOUND = "operation_not_found"
     PREVIEW_MISMATCH = "preview_mismatch"

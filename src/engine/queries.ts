@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   MutationCache,
   QueryClient,
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -10,10 +11,13 @@ import {
 } from "@tanstack/react-query";
 
 import { useWorkspace } from "../workspace/store";
-import { describeError, run } from "./client";
+import { CancelledError, describeError, run } from "./client";
 import type {
+  ChartData,
+  ChartSpec,
   DatasetSummary,
   Filter,
+  JobInfo,
   PageData,
   ProfileData,
   SortKey,
@@ -22,6 +26,8 @@ import type {
 
 export const BLOCK_ROWS = 200;
 const PAGE_LIFETIME = 60_000;
+const POLL_INTERVAL = 500;
+export const JOB_KEY = ["job"];
 
 export interface View {
   target: Target;
@@ -37,6 +43,9 @@ interface PageQuery {
 }
 
 function reportFailure(error: unknown): void {
+  if (error instanceof CancelledError) {
+    return;
+  }
   useWorkspace.getState().report(describeError(error));
 }
 
@@ -101,6 +110,31 @@ export function useProfile(
   });
 }
 
+export interface DrawnChart {
+  chart: ChartData;
+  spec: ChartSpec;
+  notes: string[];
+}
+
+export function useChart(
+  target: Target,
+  spec: ChartSpec,
+  filters: Filter[],
+): UseQueryResult<DrawnChart> {
+  async function fetchChart(): Promise<DrawnChart> {
+    const parameters = { chart: spec, filters };
+    const { data, warnings } = await run("dataset.chart", parameters, { target });
+    return { chart: data, spec, notes: warnings };
+  }
+  return useQuery({
+    queryKey: ["chart", target, spec, filters],
+    queryFn: fetchChart,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    gcTime: PAGE_LIFETIME,
+  });
+}
+
 export function useRefreshDatasets(): () => Promise<void> {
   const client = useQueryClient();
   return async function refresh() {
@@ -110,15 +144,16 @@ export function useRefreshDatasets(): () => Promise<void> {
 
 export function useImport(): UseMutationResult<void, Error, string> {
   const refresh = useRefreshDatasets();
-  const { open } = useWorkspace();
   async function load(path: string): Promise<void> {
+    const before = useWorkspace.getState();
     const { dataset_id } = await run("dataset.import", { path });
     await refresh();
-    if (dataset_id !== null) {
-      open(dataset_id);
+    const untouched = useWorkspace.getState() === before;
+    if (dataset_id !== null && untouched) {
+      before.open(dataset_id);
     }
   }
-  return useMutation({ mutationFn: load });
+  return useMutation({ mutationKey: JOB_KEY, mutationFn: load });
 }
 
 export function useRestore(
@@ -130,4 +165,38 @@ export function useRestore(
     await refresh();
   }
   return useMutation({ mutationFn: restore });
+}
+
+async function fetchJobs(): Promise<JobInfo[]> {
+  const { data } = await run("job.list", {});
+  return data.jobs;
+}
+
+async function cancelJob({ job_id }: JobInfo): Promise<void> {
+  await run("job.cancel", { job_id });
+}
+
+export function useWorking(): boolean {
+  return useIsMutating({ mutationKey: JOB_KEY }) > 0;
+}
+
+export function useJobs(): UseQueryResult<JobInfo[]> {
+  return useQuery({
+    queryKey: ["jobs"],
+    queryFn: fetchJobs,
+    refetchInterval: POLL_INTERVAL,
+    gcTime: 0,
+  });
+}
+
+export function useCancel(): UseMutationResult<void, Error, JobInfo> {
+  return useMutation({ mutationFn: cancelJob });
+}
+
+export async function cancelPreviews(datasetId: string): Promise<void> {
+  function concerns(job: JobInfo): boolean {
+    return job.dataset_id === datasetId;
+  }
+  const jobs = await fetchJobs();
+  await Promise.allSettled(jobs.filter(concerns).map(cancelJob));
 }

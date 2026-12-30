@@ -61,3 +61,9 @@ export function plural(count: number, noun: string): string {
   }
   return `${shown} ${noun}s`;
 }
+
+export function formatDuration(seconds: number): string {
+  const whole = Math.floor(seconds);
+  const rest = (whole % 60).toString().padStart(2, "0");
+  return `${Math.floor(whole / 60).toString()}:${rest}`;
+}

@@ -5,7 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from tests.engine import Engine, open_engine
+from tests.engine import JOBS, Engine, open_engine
+
+
+@pytest.fixture(scope="session", autouse=True)
+def workers() -> Generator[None]:
+    """End the shared worker processes after the last test."""
+    yield
+    JOBS.close()
 
 
 @pytest.fixture

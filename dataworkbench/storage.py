@@ -1,6 +1,5 @@
 """Dataset files inside a workspace folder."""
 
-import hashlib
 import os
 import shutil
 import tempfile
@@ -15,12 +14,6 @@ def flush_to_disk(path: Path) -> None:
     """Force a written file out of the operating system's cache."""
     with path.open("r+b") as file:
         os.fsync(file.fileno())
-
-
-def sha256(path: Path) -> str:
-    """Return the hex digest of a file."""
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 class Storage:

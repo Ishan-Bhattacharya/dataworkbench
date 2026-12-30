@@ -29,6 +29,9 @@ importers:
       marked:
         specifier: ^4.3.0
         version: 4.3.0
+      plotly.js-basic-dist-min:
+        specifier: 4.4.0
+        version: 4.4.0
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -63,6 +66,12 @@ importers:
       '@types/node':
         specifier: ^24.19.5
         version: 24.19.5
+      '@types/plotly.js':
+        specifier: 3.0.16
+        version: 3.0.16
+      '@types/plotly.js-basic-dist-min':
+        specifier: 2.12.4
+        version: 2.12.4
       '@types/react':
         specifier: ^18.3.33
         version: 18.3.33
@@ -659,6 +668,12 @@ packages:
 
   '@types/node@24.19.5':
     resolution: {integrity: sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==}
+
+  '@types/plotly.js-basic-dist-min@2.12.4':
+    resolution: {integrity: sha512-BtvgBR52ZQ9N346gq8eAom9vwh1HAcGTxIUDrQXRMEP75XrSaOF/bXm8PtrZ9WGNUIxo9NxZ6+juKWamJKkYyQ==}
+
+  '@types/plotly.js@3.0.16':
+    resolution: {integrity: sha512-j8O1bHUtA8or5CtWrO2dDWQBRLHG5QY7fDSVaTlIUmJstnBDsILgqr3M3nd6BIxWjoycidkvNCWZvLu487hnsw==}
 
   '@types/prop-types@15.7.15':
     resolution: {integrity: sha512-F6bEyamV9jKGAFBEmlQnesRPGOQqS2+Uwi0Em15xenOxHaf2hv6L8YCVn3rPdPJOiJfPiCnLIRyvwVaqMY3MIw==}
@@ -1437,6 +1452,9 @@ packages:
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
+
+  plotly.js-basic-dist-min@4.4.0:
+    resolution: {integrity: sha512-oUBS2X9JhqmdwNZ/ZcgV2Mfh3T+P/R9dT9JTKOBT2wK/HkUIQ1lzILukfGd6MajLk6uxh9YNKV+bAEiMFyAAbQ==}
 
   postcss@8.5.35:
     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
@@ -2304,6 +2322,12 @@ snapshots:
     dependencies:
       undici-types: 7.24.6
 
+  '@types/plotly.js-basic-dist-min@2.12.4':
+    dependencies:
+      '@types/plotly.js': 3.0.16
+
+  '@types/plotly.js@3.0.16': {}
+
   '@types/prop-types@15.7.15': {}
 
   '@types/react-dom@18.3.7(@types/react@18.3.33)':
@@ -3002,6 +3026,8 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  plotly.js-basic-dist-min@4.4.0: {}
 
   postcss@8.5.35:
     dependencies:

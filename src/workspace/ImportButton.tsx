@@ -15,7 +15,7 @@ const FORMATS = [
 
 export function ImportButton(): ReactElement {
   const { report } = useWorkspace();
-  const { mutate, isPending } = useImport();
+  const { mutate } = useImport();
   async function pick(): Promise<void> {
     const path = await open({ multiple: false, filters: FORMATS });
     if (path !== null) {
@@ -28,19 +28,10 @@ export function ImportButton(): ReactElement {
   function start(): void {
     pick().catch(fail);
   }
-  let label = "Import";
-  if (isPending) {
-    label = "Importing…";
-  }
   return (
-    <button
-      type="button"
-      className="button button-primary"
-      disabled={isPending}
-      onClick={start}
-    >
+    <button type="button" className="button button-primary" onClick={start}>
       <Upload size={15} />
-      {label}
+      Import
     </button>
   );
 }

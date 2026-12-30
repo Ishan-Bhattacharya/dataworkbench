@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from dataworkbench.contracts import Contract, OperationRequest, OperationResult
 from dataworkbench.interconnect import Interconnect
+from dataworkbench.jobs import Jobs
 from dataworkbench.metadata import MetadataStore
 from dataworkbench.operations import build_registry
 from dataworkbench.registry import OperationSummary
@@ -21,10 +22,12 @@ class Health(Contract):
     workspace_id: str
 
 
-def create_app(storage: Storage, metadata: MetadataStore, token: str) -> FastAPI:
+def create_app(
+    storage: Storage, metadata: MetadataStore, jobs: Jobs, token: str
+) -> FastAPI:
     """Build the API for one open workspace."""
     registry = build_registry()
-    interconnect = Interconnect(registry, storage, metadata)
+    interconnect = Interconnect(registry, storage, metadata, jobs)
     bearer = HTTPBearer(auto_error=False)
     expected = token.encode()
 

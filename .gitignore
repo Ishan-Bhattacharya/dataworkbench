@@ -7,6 +7,7 @@ node_modules/
 .ruff_cache/
 target/
 .coverage
+.coverage.*
 .pytest_cache/
 .mypy_cache/
 graphify-out/
