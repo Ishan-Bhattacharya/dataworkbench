@@ -38,7 +38,24 @@ export interface NumericSummary {
   median: Json;
   std: Json;
   sum: Json;
+  p5: Json;
+  q1: Json;
+  q3: Json;
+  p95: Json;
+  iqr: number | null;
+  skewness: number | null;
+  kurtosis: number | null;
+  zeros: number;
+  negatives: number;
+  outliers: number | null;
   histogram: Bin[];
+}
+
+export interface TextSummary {
+  shortest: number | null;
+  longest: number | null;
+  mean_length: number | null;
+  empty: number;
 }
 
 export interface ProfileData {
@@ -52,6 +69,40 @@ export interface ProfileData {
   maximum: Json;
   top_values: ValueCount[];
   numeric: NumericSummary | null;
+  text: TextSummary | null;
+  span_seconds: number | null;
+  true_count: number | null;
+}
+
+export interface ColumnSummary {
+  column: ColumnInfo;
+  null_count: number;
+  distinct: number | null;
+  flag: "blank" | "constant" | "unique" | null;
+}
+
+export interface SummaryData {
+  matching_rows: number;
+  duplicate_rows: number;
+  blank_cells: number;
+  columns: ColumnSummary[];
+}
+
+export type Method = "pearson" | "spearman";
+
+export interface Pair {
+  x: string;
+  y: string;
+  rows: number;
+  value: number | null;
+  reason: "too_few" | "constant" | "infinite" | null;
+}
+
+export interface CorrelationData {
+  method: Method;
+  matching_rows: number;
+  columns: string[];
+  pairs: Pair[];
 }
 
 export type ChartKind = "bar" | "line" | "scatter" | "histogram";
@@ -129,6 +180,8 @@ export interface Results {
   "dataset.list": { datasets: DatasetSummary[] };
   "dataset.read_page": PageData;
   "dataset.profile_column": ProfileData;
+  "dataset.summarise": SummaryData;
+  "dataset.correlate": CorrelationData;
   "dataset.chart": ChartData;
   "dataset.chart_rows": ChartRowsData;
   "dataset.export": { row_count: number };

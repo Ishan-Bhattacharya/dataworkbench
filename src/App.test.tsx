@@ -437,3 +437,128 @@ async function selectsMarks(): Promise<void> {
   expect(useWorkspace.getState().pick).toBeNull();
 }
 test("chosen marks last until the chart changes", selectsMarks);
+
+async function pressTab(name: string): Promise<void> {
+  fireEvent.click(await screen.findByRole("tab", { name }));
+}
+
+async function explainsMissingStatistic(): Promise<void> {
+  const note = "Skewness and kurtosis are not available: every value is the same.";
+  engine.notes.set("dataset.profile_column", [note]);
+  await openOrders();
+  useWorkspace.getState().selectColumn("price");
+  await screen.findByText(note);
+}
+test("the profile passes on the engine's notes", explainsMissingStatistic);
+
+async function summarisesDataset(): Promise<void> {
+  const filters = [{ column: "price", operator: "is_not_null" as const }];
+  await openOrders();
+  useWorkspace.getState().setFilters(filters);
+  await pressTab("Dataset");
+  const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+  const inside = within(inspector);
+  await inside.findByText("Duplicate rows");
+  inside.getByText("2 (25.0%)");
+  inside.getByText("9 (28.1%)");
+  inside.getByText("All blank");
+  inside.getByText("Single value");
+  inside.getByText("All unique");
+  expect(engine.sent("dataset.summarise").at(-1)?.parameters).toEqual({ filters });
+  await press("price");
+  await inside.findByText("412.8571");
+  expect(useWorkspace.getState().column).toBe("price");
+}
+test("the dataset tab summarises every column", summarisesDataset);
+
+async function recalculatesSummary(): Promise<void> {
+  engine.held.add("dataset.summarise");
+  await openOrders();
+  await pressTab("Dataset");
+  await press("Cancel Job dataset.summarise");
+  await screen.findByText("The work was cancelled.");
+  expect(screen.queryByRole("alert")).toBeNull();
+  engine.held.clear();
+  await press("Calculate again");
+  await screen.findByText("Duplicate rows");
+}
+test("a cancelled summary can be calculated again", recalculatesSummary);
+
+async function openCorrelation(): Promise<void> {
+  await openOrders();
+  await press("Plot");
+  await pressTab("Correlation");
+}
+
+async function opensPair(): Promise<void> {
+  await openCorrelation();
+  await screen.findByRole("button", { name: "price and qty: 0.82, 7 rows" });
+  screen.getByText(/^Pearson over 8 rows/);
+  type("Method", "spearman");
+  await screen.findByText(/^Spearman over 8 rows/);
+  expect(engine.sent("dataset.correlate").at(-1)?.parameters).toEqual({
+    method: "spearman",
+    filters: [],
+  });
+  await press("price and qty: 0.82, 7 rows");
+  await screen.findByRole("img", { name: "qty against price" });
+  expect(engine.sent("dataset.chart").at(-1)?.parameters).toEqual({
+    chart: { kind: "scatter", x: "price", y: "qty" },
+    filters: [],
+  });
+}
+test("a pair of the chosen method opens its scatter chart", opensPair);
+
+async function replacesRunningCorrelation(): Promise<void> {
+  engine.held.add("dataset.correlate");
+  await openCorrelation();
+  await screen.findByRole("region", { name: "Background work" });
+  useWorkspace.getState().setFilters([{ column: "price", operator: "is_null" }]);
+  function replaced(): void {
+    expect(engine.sent("job.cancel")).toHaveLength(1);
+    expect(engine.sent("dataset.correlate")).toHaveLength(2);
+  }
+  await waitFor(replaced);
+  engine.finishAll();
+  await screen.findByRole("button", { name: "price and qty: 0.82, 7 rows" });
+  expect(screen.queryByText("The work was cancelled.")).toBeNull();
+}
+test("new filters replace a running correlation", replacesRunningCorrelation);
+
+async function keepsCorrelationWhileCleaning(): Promise<void> {
+  engine.held.add("dataset.correlate");
+  engine.held.add("clean.remove_duplicates");
+  await openCorrelation();
+  await press("Remove duplicates");
+  await press("Preview");
+  await screen.findByRole("button", { name: "Cancel Job clean.remove_duplicates" });
+  await press("Cancel");
+  function cancelled(): void {
+    expect(engine.sent("job.cancel")).toHaveLength(1);
+  }
+  await waitFor(cancelled);
+  await screen.findByRole("button", { name: "Cancel Job dataset.correlate" });
+}
+test("leaving a form does not stop a correlation", keepsCorrelationWhileCleaning);
+
+async function explainsMissingPairs(): Promise<void> {
+  engine.correlation = { ...engine.correlation, columns: ["price"], pairs: [] };
+  await openCorrelation();
+  await screen.findByText("Correlation needs at least two number columns.");
+}
+test("a table without two number columns says so", explainsMissingPairs);
+
+async function stopsAbandonedWork(): Promise<void> {
+  engine.held.add("dataset.correlate");
+  await openCorrelation();
+  await screen.findByRole("region", { name: "Background work" });
+  await pressTab("Chart");
+  function stopped(): void {
+    expect(engine.sent("job.cancel")).toHaveLength(1);
+  }
+  await waitFor(stopped);
+  engine.held.clear();
+  await pressTab("Correlation");
+  await screen.findByRole("button", { name: "price and qty: 0.82, 7 rows" });
+}
+test("leaving the correlation stops its work", stopsAbandonedWork);

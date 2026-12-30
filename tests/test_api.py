@@ -61,6 +61,8 @@ def test_operations_are_discoverable(client: TestClient) -> None:
         "dataset.list": "list",
         "dataset.read_page": "read",
         "dataset.profile_column": "read",
+        "dataset.summarise": "read",
+        "dataset.correlate": "read",
         "dataset.chart": "read",
         "dataset.chart_rows": "read",
         "dataset.export": "write",

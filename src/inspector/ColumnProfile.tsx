@@ -1,55 +1,13 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { ReactElement } from "react";
 
-import { describeError } from "../engine/client";
-import type { Bin, ProfileData, ValueCount } from "../engine/contracts";
+import type { Bin, ValueCount } from "../engine/contracts";
 import { useProfile, type View } from "../engine/queries";
 import { plural, statistic, typeName } from "../format";
 import { useWorkspace } from "../workspace/store";
-
-function toStatistic([label, value]: [string, string]): ReactElement {
-  return (
-    <div key={label} className="flex justify-between gap-4 border-b border-line py-1.5">
-      <dt className="text-muted">{label}</dt>
-      <dd className="truncate tabular-nums select-text" title={value}>
-        {value}
-      </dd>
-    </div>
-  );
-}
-
-function withShare(count: number, total: number): string {
-  const shown = count.toLocaleString("en-US");
-  if (count === 0) {
-    return shown;
-  }
-  return `${shown} (${((100 * count) / total).toFixed(1)}%)`;
-}
-
-export function statisticsOf(profile: ProfileData): [string, string][] {
-  const rows: [string, string][] = [
-    ["Filled", profile.count.toLocaleString("en-US")],
-    ["Blank", withShare(profile.null_count, profile.matching_rows)],
-  ];
-  if (profile.nan_count > 0) {
-    rows.push(["NaN", withShare(profile.nan_count, profile.matching_rows)]);
-  }
-  if (profile.distinct === null) {
-    return rows;
-  }
-  rows.push(["Unique", profile.distinct.toLocaleString("en-US")]);
-  if (profile.numeric !== null) {
-    const { mean, median, std, sum } = profile.numeric;
-    rows.push(
-      ["Mean", statistic(mean)],
-      ["Median", statistic(median)],
-      ["Std. dev.", statistic(std)],
-      ["Sum", statistic(sum)],
-    );
-  }
-  rows.push(["Min", statistic(profile.minimum)], ["Max", statistic(profile.maximum)]);
-  return rows;
-}
+import { Notes, Unfinished } from "../Outcome";
+import { statisticsOf } from "./statistics";
+import { StatisticList } from "./StatisticList";
 
 function Histogram({ bins }: { bins: Bin[] }): ReactElement | null {
   const [first] = bins;
@@ -148,33 +106,28 @@ export function ColumnProfile({
   view: View;
   column: string;
 }): ReactElement {
-  const { data, error } = useProfile(view.target, column, view.filters);
-  if (error !== null) {
-    return (
-      <p role="alert" className="p-4 text-danger">
-        {describeError(error)}
-      </p>
-    );
-  }
+  const { data, error, refetch } = useProfile(view.target, column, view.filters);
   if (data === undefined) {
-    return <p className="p-4 text-muted">Calculating…</p>;
+    return <Unfinished error={error} retry={refetch} />;
   }
-  const bins = data.numeric?.histogram ?? [];
+  const { profile, notes } = data;
+  const bins = profile.numeric?.histogram ?? [];
   return (
     <div className="h-full space-y-4 overflow-y-auto p-4">
       <header>
         <h2 className="truncate text-base font-semibold" title={column}>
           {column}
         </h2>
-        <p className="text-muted">{typeName(data.column.dtype)}</p>
+        <p className="text-muted">{typeName(profile.column.dtype)}</p>
       </header>
       <div className="flex gap-2" role="group" aria-label="Sort">
         <SortButton column={column} descending={false} />
         <SortButton column={column} descending />
       </div>
-      <dl>{statisticsOf(data).map(toStatistic)}</dl>
+      <StatisticList rows={statisticsOf(profile)} />
+      <Notes notes={notes} />
       <Histogram bins={bins} />
-      <TopValues values={data.top_values} />
+      <TopValues values={profile.top_values} />
     </div>
   );
 }

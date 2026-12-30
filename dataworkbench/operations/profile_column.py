@@ -1,6 +1,7 @@
 """Summarise one column of the rows that match the filters."""
 
 import math
+from collections.abc import Callable, Mapping
 
 import polars as pl
 from pydantic import Field, JsonValue
@@ -13,6 +14,8 @@ from dataworkbench.view import Filter, cells, matching
 BINS = 20
 TOP_VALUES = 10
 VALUE = "value"
+OUTLIER_RANGES = 1.5
+MICROSECONDS = 1_000_000
 
 
 class ProfileParameters(Contract):
@@ -38,13 +41,36 @@ class ValueCount(Contract):
 
 
 class NumericSummary(Contract):
-    """Statistics of a number column, ignoring blank and NaN cells."""
+    """Statistics of a number column, ignoring blank and NaN cells.
+
+    Outliers lie more than 1.5 interquartile ranges outside the quartiles.
+    Kurtosis is 0 for a normal distribution.
+    """
 
     mean: JsonValue
     median: JsonValue
     std: JsonValue
     sum: JsonValue
+    p5: JsonValue
+    q1: JsonValue
+    q3: JsonValue
+    p95: JsonValue
+    iqr: float | None
+    skewness: float | None
+    kurtosis: float | None
+    zeros: int
+    negatives: int
+    outliers: int | None
     histogram: list[Bin]
+
+
+class TextSummary(Contract):
+    """Lengths in characters. `empty` counts text without anything but spaces."""
+
+    shortest: int | None
+    longest: int | None
+    mean_length: float | None
+    empty: int
 
 
 class ProfileData(Contract):
@@ -60,6 +86,9 @@ class ProfileData(Contract):
     maximum: JsonValue = None
     top_values: list[ValueCount] = Field(default_factory=list[ValueCount])
     numeric: NumericSummary | None = None
+    text: TextSummary | None = None
+    span_seconds: float | None = None
+    true_count: int | None = None
 
 
 def extent(numbers: pl.Series) -> tuple[float, float]:
@@ -105,17 +134,112 @@ def histogram(
     ]
 
 
+def finite(number: float | None) -> float | None:
+    """Return a usable number, or nothing."""
+    if number is None or not math.isfinite(number):
+        return None
+    return number
+
+
+def scaled(column: pl.Expr, dtype: pl.DataType) -> pl.Expr:
+    """Move finite numbers to the range from 0 to 1, keeping small differences.
+
+    Halving first keeps the distance between the widest floats finite.
+    """
+    if dtype.is_integer() and not isinstance(dtype, (pl.Int128, pl.UInt128)):
+        wide = column.cast(pl.Int128)
+        shifted = (wide - wide.min()).cast(pl.Float64)
+    else:
+        half = column.cast(pl.Float64) / 2
+        shifted = half - half.min()
+    top = shifted.max()
+    return pl.when(top.is_finite() & (top > 0)).then(shifted / top).otherwise(shifted)
+
+
+def shape_problem(values: pl.Series) -> str | None:
+    """Say why values have no skewness or kurtosis, if there are any values."""
+    if values.is_empty():
+        return None
+    if values.min() == values.max():
+        return "Skewness and kurtosis are not available: every value is the same."
+    if not values.cast(pl.Float64).is_finite().all():
+        return "Some statistics are not available: the column holds infinite values."
+    return None
+
+
+def shape(values: pl.Series) -> tuple[float | None, float | None]:
+    """Return the skewness and excess kurtosis, where they are defined."""
+    if values.is_empty() or shape_problem(values) is not None:
+        return None, None
+    numbers = (
+        values.to_frame(VALUE).select(scaled(pl.col(VALUE), values.dtype)).to_series()
+    )
+    return finite(numbers.skew()), finite(numbers.kurtosis())
+
+
+def deviation(numbers: pl.Series) -> float | None:
+    """Return the sample standard deviation, exactly 0 for equal values."""
+    if len(numbers) > 1 and numbers.min() == numbers.max():
+        return 0.0
+    found: float | None = numbers.to_frame(VALUE).select(pl.col(VALUE).std()).item()
+    return found
+
+
+def number_json(value: object) -> JsonValue:
+    """Convert a statistic, treating an undefined one as missing."""
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    return to_json(value)
+
+
+def percentile(numbers: pl.Series, fraction: float) -> float | None:
+    """Return a percentile, interpolating between the nearest values."""
+    found = numbers.quantile(fraction, interpolation="linear")
+    if found is None or math.isnan(found):
+        return None
+    return found
+
+
+def quartile_range(low: float | None, high: float | None) -> float | None:
+    """Return the distance between the quartiles."""
+    if low is None or high is None:
+        return None
+    return finite(high - low)
+
+
+def count_outliers(numbers: pl.Series) -> int | None:
+    """Count values far outside the quartiles, if the quartiles are finite."""
+    low, high = percentile(numbers, 0.25), percentile(numbers, 0.75)
+    distance = quartile_range(low, high)
+    if low is None or high is None or distance is None:
+        return None
+    margin = OUTLIER_RANGES * distance
+    return int(((numbers < low - margin) | (numbers > high + margin)).sum())
+
+
 def summarise(values: pl.Series) -> NumericSummary:
     """Compute statistics of numbers that contain no blank or NaN."""
     exact = values
     if values.dtype.is_integer():
         exact = values.cast(pl.Int128)
     numbers = values.cast(pl.Float64)
+    low, high = percentile(numbers, 0.25), percentile(numbers, 0.75)
+    skewness, kurtosis = shape(values)
     return NumericSummary(
-        mean=to_json(numbers.mean()),
-        median=to_json(numbers.median()),
-        std=to_json(numbers.std()),
-        sum=to_json(exact.sum()),
+        mean=number_json(numbers.mean()),
+        median=number_json(numbers.median()),
+        std=number_json(deviation(numbers)),
+        sum=number_json(exact.sum()),
+        p5=to_json(percentile(numbers, 0.05)),
+        q1=to_json(low),
+        q3=to_json(high),
+        p95=to_json(percentile(numbers, 0.95)),
+        iqr=quartile_range(low, high),
+        skewness=skewness,
+        kurtosis=kurtosis,
+        zeros=int((values == 0).sum()),
+        negatives=int((values < 0).sum()),
+        outliers=count_outliers(numbers),
         histogram=histogram(numbers),
     )
 
@@ -127,11 +251,71 @@ def most_common(values: pl.Series) -> list[ValueCount]:
     return [ValueCount(value=to_json(v), count=n) for v, n in ranked.iter_rows()]
 
 
-def profile(column: ColumnInfo, cell_values: pl.Series) -> ProfileData:
-    """Describe the cells of one column."""
+def describe_text(values: pl.Series) -> TextSummary:
+    """Measure the lengths of text."""
+    lengths = pl.col(VALUE).str.len_chars()
+    found = values.to_frame(VALUE).select(
+        shortest=lengths.min(),
+        longest=lengths.max(),
+        mean_length=lengths.mean(),
+        empty=pl.col(VALUE).str.strip_chars().eq("").sum(),
+    )
+    return TextSummary.model_validate(found.row(0, named=True))
+
+
+def span(moments: pl.Series) -> float | None:
+    """Return the seconds that pass between the earliest and latest moment."""
+    elapsed = pl.col(VALUE).max() - pl.col(VALUE).min()
+    seconds = elapsed.dt.total_microseconds() / MICROSECONDS
+    found: float | None = moments.to_frame(VALUE).select(seconds).item()
+    return found
+
+
+def count_true(values: pl.Series) -> int:
+    """Count the true cells."""
+    return int(values.sum())
+
+
+TYPED_PARTS: Mapping[object, tuple[str, Callable[[pl.Series], object]]] = {
+    pl.String: ("text", describe_text),
+    pl.Date: ("span_seconds", span),
+    pl.Datetime: ("span_seconds", span),
+    pl.Boolean: ("true_count", count_true),
+}
+
+
+def typed_part(values: pl.Series) -> dict[str, object]:
+    """Return the statistics that only apply to the type of the column."""
+    if values.dtype.is_numeric():
+        return {"numeric": summarise(values)}
+    part = TYPED_PARTS.get(values.dtype.base_type())
+    if part is None:
+        return {}
+    name, describe = part
+    return {name: describe(values)}
+
+
+def filled(cell_values: pl.Series) -> pl.Series:
+    """Leave out blank and NaN cells."""
     values = cell_values.drop_nulls()
     if values.dtype.is_float():
-        values = values.drop_nans()
+        return values.drop_nans()
+    return values
+
+
+def shape_warnings(cell_values: pl.Series) -> list[str]:
+    """Explain a missing skewness and kurtosis."""
+    if not cell_values.dtype.is_numeric():
+        return []
+    problem = shape_problem(filled(cell_values))
+    if problem is None:
+        return []
+    return [problem]
+
+
+def profile(column: ColumnInfo, cell_values: pl.Series) -> ProfileData:
+    """Describe the cells of one column."""
+    values = filled(cell_values)
     null_count = cell_values.null_count()
     counts = ProfileData(
         column=column,
@@ -142,15 +326,12 @@ def profile(column: ColumnInfo, cell_values: pl.Series) -> ProfileData:
     )
     if values.dtype.is_nested():
         return counts
-    numeric = None
-    if values.dtype.is_numeric():
-        numeric = summarise(values)
     details = {
         "distinct": values.n_unique(),
         "minimum": to_json(values.min()),
         "maximum": to_json(values.max()),
         "top_values": most_common(values),
-        "numeric": numeric,
+        **typed_part(values),
     }
     return counts.model_copy(update=details)
 
@@ -166,8 +347,13 @@ def profile_column(context: ExecutionContext, parameters: ProfileParameters) -> 
     chosen = matching(source, parameters.filters).select(
         cells(column.name, dtype).alias(VALUE)
     )
-    data = profile(column, chosen.collect().get_column(VALUE))
-    return Outcome(data.model_dump(mode="json"), version.dataset_id)
+    cell_values = chosen.collect().get_column(VALUE)
+    data = profile(column, cell_values)
+    return Outcome(
+        data.model_dump(mode="json"),
+        version.dataset_id,
+        warnings=shape_warnings(cell_values),
+    )
 
 
 PROFILE_COLUMN = OperationDefinition(

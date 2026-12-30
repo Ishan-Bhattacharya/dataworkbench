@@ -11,6 +11,7 @@ import type {
 } from "../engine/contracts";
 import { useChart, type View } from "../engine/queries";
 import { named, SelectField, type Choice } from "../fields";
+import { Notes } from "../Outcome";
 import { useWorkspace, type DrawnChart } from "../workspace/store";
 import {
   MEASURES,
@@ -130,10 +131,6 @@ function Choices({
   );
 }
 
-function toNote(note: string): ReactElement {
-  return <li key={note}>{note}</li>;
-}
-
 function Drawn({ drawn }: { drawn: DrawnChart }): ReactElement {
   const { chart, spec } = drawn;
   const { chart: choices, savedChart, pick, setPick } = useWorkspace();
@@ -180,7 +177,7 @@ function Drawn({ drawn }: { drawn: DrawnChart }): ReactElement {
         {title}
       </h2>
       <div className="min-h-0 flex-1">{picture}</div>
-      <ul className="text-xs text-muted select-text">{notes.map(toNote)}</ul>
+      <Notes notes={notes} />
       <div className="flex flex-wrap items-end justify-between gap-2">
         <SaveChart drawn={drawn} />
         <ImageButtons drawn={drawn} />

@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   MutationCache,
   QueryClient,
+  useIsFetching,
   useIsMutating,
   useMutation,
   useQuery,
@@ -15,16 +16,20 @@ import type { Destination } from "../saveFile";
 import { useWorkspace, type DrawnChart, type Pick } from "../workspace/store";
 import { plural } from "../format";
 import { toSelection, type Selection } from "../grid/selection";
-import { CancelledError, describeError, run } from "./client";
+import { CancelledError, describeError, run, type Success } from "./client";
 import type {
   ChartSpec,
+  CorrelationData,
   DatasetSummary,
   Filter,
   JobInfo,
+  Method,
+  OperationId,
   PageData,
   ProfileData,
   SavedChart,
   SortKey,
+  SummaryData,
   Target,
 } from "./contracts";
 
@@ -37,6 +42,10 @@ export interface View {
   target: Target;
   filters: Filter[];
   sort: SortKey[];
+}
+
+interface Abortable {
+  signal: AbortSignal;
 }
 
 interface PageQuery {
@@ -94,22 +103,119 @@ export function useFirstPage(view: View): UseQueryResult<PageData> {
   return useQuery({ ...pageOptions(view, 0), placeholderData: keepPreviousData });
 }
 
+export interface Profile {
+  profile: ProfileData;
+  notes: string[];
+}
+
 export function useProfile(
   target: Target,
   column: string,
   filters: Filter[],
-): UseQueryResult<ProfileData> {
-  async function fetchProfile(): Promise<ProfileData> {
-    const { data } = await run(
+): UseQueryResult<Profile> {
+  async function fetchProfile(): Promise<Profile> {
+    const { data, warnings } = await run(
       "dataset.profile_column",
       { column, filters },
       { target },
     );
-    return data;
+    return { profile: data, notes: warnings };
   }
   return useQuery({
     queryKey: ["profile", target, column, filters],
     queryFn: fetchProfile,
+    staleTime: Infinity,
+  });
+}
+
+const STOP_INTERVAL = 100;
+let stopping: Promise<unknown> = Promise.resolve();
+
+async function pause(): Promise<void> {
+  function wait(resolve: (value: unknown) => void): void {
+    setTimeout(resolve, STOP_INTERVAL);
+  }
+  await new Promise(wait);
+}
+
+async function stopUntilDone(
+  datasetId: string,
+  operationId: OperationId,
+  work: Promise<unknown>,
+): Promise<void> {
+  const state = { done: false };
+  function finish(): void {
+    state.done = true;
+  }
+  const finished = work.then(finish, finish);
+  while (!state.done) {
+    await cancelJobs(datasetId, operationId);
+    await Promise.race([finished, pause()]);
+  }
+}
+
+async function runWhileWanted<Data>(
+  operationId: OperationId,
+  { datasetId }: Target,
+  signal: AbortSignal,
+  start: () => Promise<Data>,
+): Promise<Data> {
+  await stopping;
+  signal.throwIfAborted();
+  const work = start();
+  function stop(): void {
+    stopping = Promise.allSettled([
+      stopping,
+      stopUntilDone(datasetId, operationId, work),
+    ]);
+  }
+  signal.addEventListener("abort", stop);
+  return work;
+}
+
+export function useSummary(
+  target: Target,
+  filters: Filter[],
+): UseQueryResult<SummaryData> {
+  async function fetchSummary({ signal }: Abortable): Promise<SummaryData> {
+    function start(): Promise<Success<SummaryData>> {
+      return run("dataset.summarise", { filters }, { target });
+    }
+    const { data } = await runWhileWanted("dataset.summarise", target, signal, start);
+    return data;
+  }
+  return useQuery({
+    queryKey: [...JOB_KEY, "summary", target, filters],
+    queryFn: fetchSummary,
+    staleTime: Infinity,
+  });
+}
+
+export interface Correlation {
+  correlation: CorrelationData;
+  notes: string[];
+}
+
+export function useCorrelation(
+  target: Target,
+  method: Method,
+  filters: Filter[],
+): UseQueryResult<Correlation> {
+  async function fetchCorrelation({ signal }: Abortable): Promise<Correlation> {
+    function start(): Promise<Success<CorrelationData>> {
+      return run("dataset.correlate", { method, filters }, { target });
+    }
+    const { data, warnings } = await runWhileWanted(
+      "dataset.correlate",
+      target,
+      signal,
+      start,
+    );
+    return { correlation: data, notes: warnings };
+  }
+  return useQuery({
+    queryKey: [...JOB_KEY, "correlation", target, method, filters],
+    queryFn: fetchCorrelation,
     staleTime: Infinity,
   });
 }
@@ -263,7 +369,9 @@ async function cancelJob({ job_id }: JobInfo): Promise<void> {
 }
 
 export function useWorking(): boolean {
-  return useIsMutating({ mutationKey: JOB_KEY }) > 0;
+  const changing = useIsMutating({ mutationKey: JOB_KEY });
+  const calculating = useIsFetching({ queryKey: JOB_KEY });
+  return changing + calculating > 0;
 }
 
 export function useJobs(): UseQueryResult<JobInfo[]> {
@@ -279,10 +387,14 @@ export function useCancel(): UseMutationResult<void, Error, JobInfo> {
   return useMutation({ mutationFn: cancelJob });
 }
 
-export async function cancelPreviews(datasetId: string): Promise<void> {
+async function cancelJobs(datasetId: string, operations: string): Promise<void> {
   function concerns(job: JobInfo): boolean {
-    return job.dataset_id === datasetId;
+    return job.dataset_id === datasetId && job.operation_id.startsWith(operations);
   }
   const jobs = await fetchJobs();
   await Promise.allSettled(jobs.filter(concerns).map(cancelJob));
+}
+
+export async function cancelPreviews(datasetId: string): Promise<void> {
+  await cancelJobs(datasetId, "clean.");
 }

@@ -11,12 +11,15 @@ import type {
   ChartSpec,
   Filter,
   Mark,
+  Method,
   SavedChart,
   SortKey,
   Target,
 } from "../engine/contracts";
 
 export type Panel = "profile" | "fill" | "duplicates" | "type";
+export type Inspected = "column" | "dataset";
+export type Area = "chart" | "correlation";
 
 export interface DrawnChart {
   target: Target;
@@ -37,6 +40,9 @@ interface Workspace {
   filters: Filter[];
   sort: SortKey[];
   panel: Panel;
+  inspecting: Inspected;
+  area: Area;
+  method: Method;
   filtering: boolean;
   charting: boolean;
   exporting: boolean;
@@ -50,6 +56,10 @@ interface Workspace {
   setFilters: (filters: Filter[]) => void;
   setSort: (sort: SortKey[]) => void;
   show: (panel: Panel) => void;
+  inspect: (inspecting: Inspected) => void;
+  showArea: (area: Area) => void;
+  chooseMethod: (method: Method) => void;
+  openPair: (x: string, y: string) => void;
   toggleFiltering: () => void;
   toggleCharting: () => void;
   toggleExporting: () => void;
@@ -67,6 +77,9 @@ export const EMPTY = {
   filters: [],
   sort: [],
   panel: "profile",
+  inspecting: "column",
+  area: "chart",
+  method: "pearson",
   filtering: false,
   charting: false,
   exporting: false,
@@ -93,7 +106,7 @@ function build(set: StoreApi<Workspace>["setState"]): Workspace {
       set({ ...EMPTY, datasetId });
     },
     selectColumn(column) {
-      set({ column });
+      set({ column, inspecting: "column" });
     },
     setFilters(filters) {
       set({ filters, pick: null, savedChart: null });
@@ -103,6 +116,22 @@ function build(set: StoreApi<Workspace>["setState"]): Workspace {
     },
     show(panel) {
       set({ panel });
+    },
+    inspect(inspecting) {
+      set({ inspecting });
+    },
+    showArea(area) {
+      set({ area });
+    },
+    chooseMethod(method) {
+      set({ method });
+    },
+    openPair(x, y) {
+      function plot({ chart }: Workspace): Partial<Workspace> {
+        const pair = { ...chart, kind: "scatter" as const, x, y };
+        return { chart: pair, area: "chart", pick: null, savedChart: null };
+      }
+      set(plot);
     },
     toggleFiltering() {
       set(flip);

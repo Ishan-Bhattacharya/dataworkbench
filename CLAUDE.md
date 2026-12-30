@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status: engine and first screen
 
-`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves filtered, sorted pages of rows, column profiles and charts. Cleaning operations change a dataset through preview, commit and undo. `src-tauri/` is the Rust shell and `src/` the React interface: import, grid, filter, sort, column profile, charts that can be saved, exported as images and used to select rows, data export, and cleaning with undo. Imports and cleaning previews run as background jobs that can be cancelled. There are no pipelines, installers or AI code yet.
+`dataworkbench/` is the Python sidecar. It imports CSV, TSV and Parquet files and serves filtered, sorted pages of rows, column profiles, dataset summaries, correlations and charts. Cleaning operations change a dataset through preview, commit and undo. `src-tauri/` is the Rust shell and `src/` the React interface: import, grid, filter, sort, column profile, dataset summary, correlation heatmap, charts that can be saved, exported as images and used to select rows, data export, and cleaning with undo. Imports, exports, cleaning previews, dataset summaries and correlations run as background jobs that can be cancelled. There are no pipelines, installers or AI code yet.
 
 ```bash
 pnpm app
@@ -34,7 +34,7 @@ Page reads order row IDs first and then fetch only the visible rows (`view.py`, 
 
 Operations that change data are defined with `modification()` (`changes.py`) from a function that returns a `Change`; it supplies preview, commit and discard. The Interconnect refuses a commit, undo, redo, cancel or file write whose source is not `gui`. A conversion or fill must never round or drop a value without an error or a warning.
 
-Heavy work goes through `context.jobs.run()` (`jobs.py`), which runs it in a worker process, two at a time, and kills the process to cancel. The work must be a module-level function (or a `partial` of one) that only writes staged files; publishing files and writing metadata stay in the engine process, so a killed worker cannot damage a dataset. Report a fraction only when it is really known. A cancelled request fails with `cancelled`, which the interface does not show as an error. In `src/`, give a mutation that runs a job `mutationKey: JOB_KEY`, or the job strip will not poll for it.
+Heavy work goes through `context.jobs.run()` (`jobs.py`), which runs it in a worker process, two at a time, and kills the process to cancel. The work must be a module-level function (or a `partial` of one) that only writes staged files; publishing files and writing metadata stay in the engine process, so a killed worker cannot damage a dataset. Report a fraction only when it is really known. A cancelled request fails with `cancelled`, which the interface does not show as an error. In `src/`, give a mutation that runs a job `mutationKey: JOB_KEY`, or the job strip will not poll for it; start the `queryKey` of a query that runs a job with `JOB_KEY` for the same reason, and run it through `runWhileWanted` (`engine/queries.ts`), which cancels the job once nobody shows its result.
 
 Operations that write a file for the user take a `Destination` and write through `written()` (`files.py`), which replaces the target only when the file is complete. An existing file is replaced only with `replace: true`, which `saveFile.ts` sends only when the save dialog itself asked about that exact name.
 

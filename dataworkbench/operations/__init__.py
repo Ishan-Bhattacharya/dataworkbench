@@ -3,6 +3,7 @@
 from dataworkbench.operations.chart import CHART
 from dataworkbench.operations.chart_rows import CHART_ROWS
 from dataworkbench.operations.clean import CHANGE_TYPE, FILL_BLANKS, REMOVE_DUPLICATES
+from dataworkbench.operations.correlate import CORRELATE
 from dataworkbench.operations.export import EXPORT_IMAGE, EXPORT_ROWS
 from dataworkbench.operations.import_dataset import IMPORT_DATASET
 from dataworkbench.operations.jobs import CANCEL_JOB, LIST_JOBS
@@ -14,6 +15,7 @@ from dataworkbench.operations.saved_charts import (
     LIST_CHARTS,
     SAVE_CHART,
 )
+from dataworkbench.operations.summarise import SUMMARISE
 from dataworkbench.operations.versions import HISTORY, REDO, UNDO
 from dataworkbench.registry import OperationRegistry
 
@@ -25,6 +27,8 @@ def build_registry() -> OperationRegistry:
         LIST_DATASETS,
         READ_PAGE,
         PROFILE_COLUMN,
+        SUMMARISE,
+        CORRELATE,
         CHART,
         CHART_ROWS,
         SAVE_CHART,

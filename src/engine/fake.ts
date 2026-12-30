@@ -3,11 +3,13 @@ import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type {
   ChangeData,
   ChartData,
+  CorrelationData,
   JobInfo,
   OperationId,
   Parameters,
   ProfileData,
   SavedChart,
+  SummaryData,
 } from "./contracts";
 
 export interface SentCall {
@@ -37,11 +39,58 @@ export const PROFILE: ProfileData = {
     median: 320,
     std: 286.1,
     sum: "2890",
+    p5: 129,
+    q1: 200,
+    q3: 625,
+    p95: 800,
+    iqr: 425,
+    skewness: 0.3,
+    kurtosis: -1.6,
+    zeros: 0,
+    negatives: 0,
+    outliers: 1,
     histogram: [
       { start: 120, end: 460, count: 5 },
       { start: 460, end: 800, count: 2 },
     ],
   },
+  text: null,
+  span_seconds: null,
+  true_count: null,
+};
+
+const SUMMARY: SummaryData = {
+  matching_rows: 8,
+  duplicate_rows: 2,
+  blank_cells: 9,
+  columns: [
+    { column: PROFILE.column, null_count: 1, distinct: 6, flag: null },
+    {
+      column: { name: "note", dtype: "String" },
+      null_count: 8,
+      distinct: 0,
+      flag: "blank",
+    },
+    {
+      column: { name: "shop", dtype: "String" },
+      null_count: 0,
+      distinct: 1,
+      flag: "constant",
+    },
+    {
+      column: { name: "id", dtype: "Int64" },
+      null_count: 0,
+      distinct: 8,
+      flag: "unique",
+    },
+  ],
+};
+
+const CORRELATION: CorrelationData = {
+  method: "pearson",
+  matching_rows: 8,
+  columns: ["price", "qty"],
+  pairs: [{ x: "price", y: "qty", rows: 7, value: 0.8249, reason: null }],
 };
 
 export const CHART: ChartData = {
@@ -73,6 +122,8 @@ export class FakeEngine {
   saved: SavedChart[] = [];
   version = 1;
   chart = CHART;
+  correlation = CORRELATION;
+  readonly notes = new Map<OperationId, string[]>();
   imported = true;
   readonly held = new Set<OperationId>();
   private readonly working = new Map<string, { job: JobInfo; finish: Finish }>();
@@ -84,6 +135,7 @@ export class FakeEngine {
   }
 
   remove(): void {
+    this.finishAll();
     clearMocks();
   }
 
@@ -158,8 +210,9 @@ export class FakeEngine {
     if (problem !== undefined) {
       return { ...base, data: null, error: { code: "x", message: problem } };
     }
+    const warnings = this.notes.get(call.operationId) ?? [];
     const extra = this.follow(call);
-    return { ...base, ...extra, data: this.answer(call), error: null };
+    return { ...base, warnings, ...extra, data: this.answer(call), error: null };
   }
 
   private follow(call: SentCall): object {
@@ -194,6 +247,8 @@ export class FakeEngine {
       "dataset.export": { row_count: 1234 },
       "chart.list": { charts: [...this.saved] },
       "chart.save": { chart_id: "c1" },
+      "dataset.summarise": SUMMARY,
+      "dataset.correlate": { ...this.correlation, method: call.parameters["method"] },
     };
     if (operationId === "dataset.list") {
       return { datasets: this.datasets() };
@@ -206,8 +261,12 @@ export class FakeEngine {
       return { jobs };
     }
     if (operationId === "dataset.read_page") {
-      const columns = [PROFILE.column, { name: "region", dtype: "String" }];
-      const rows = [[250, "East"]];
+      const columns = [
+        PROFILE.column,
+        { name: "region", dtype: "String" },
+        { name: "qty", dtype: "Int64" },
+      ];
+      const rows = [[250, "East", 2]];
       return { total_rows: 8, matching_rows: 1, columns, row_ids: [0], rows };
     }
     if (operationId === "dataset.profile_column") {

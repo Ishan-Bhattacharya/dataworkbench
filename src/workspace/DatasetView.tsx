@@ -2,17 +2,64 @@ import type { ReactElement } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 
 import { ChartPanel } from "../chart/ChartPanel";
-import type { DatasetSummary } from "../engine/contracts";
+import { CorrelationPanel } from "../chart/CorrelationPanel";
+import type { ColumnInfo, DatasetSummary } from "../engine/contracts";
 import { useFirstPage, type View } from "../engine/queries";
 import { DataGrid } from "../grid/DataGrid";
 import { FilterChips, FilterForm } from "../grid/FilterBar";
 import { ChangePanel } from "../inspector/ChangePanel";
 import { ColumnProfile } from "../inspector/ColumnProfile";
+import { DatasetProfile } from "../inspector/DatasetProfile";
+import { Tabs } from "../Tabs";
 import { ExportForm } from "./ExportForm";
-import { useWorkspace } from "./store";
+import { useWorkspace, type Area, type Inspected } from "./store";
+
+const INSPECTED: { value: Inspected; label: string }[] = [
+  { value: "column", label: "Column" },
+  { value: "dataset", label: "Dataset" },
+];
+const AREAS: { value: Area; label: string }[] = [
+  { value: "chart", label: "Chart" },
+  { value: "correlation", label: "Correlation" },
+];
+
+function Profiles({ view }: { view: View }): ReactElement {
+  const { column, inspecting, inspect } = useWorkspace();
+  let content = <p className="p-4 text-muted">Select a column to see its profile.</p>;
+  if (column !== null) {
+    content = <ColumnProfile view={view} column={column} />;
+  }
+  if (inspecting === "dataset") {
+    content = <DatasetProfile view={view} />;
+  }
+  return (
+    <Tabs label="Profile" tabs={INSPECTED} selected={inspecting} onSelect={inspect}>
+      {content}
+    </Tabs>
+  );
+}
+
+function Analysis({
+  view,
+  columns,
+}: {
+  view: View;
+  columns: ColumnInfo[];
+}): ReactElement {
+  const { area, showArea } = useWorkspace();
+  let content = <ChartPanel view={view} columns={columns} />;
+  if (area === "correlation") {
+    content = <CorrelationPanel view={view} />;
+  }
+  return (
+    <Tabs label="Analysis" tabs={AREAS} selected={area} onSelect={showArea}>
+      {content}
+    </Tabs>
+  );
+}
 
 function Inspector({ view }: { view: View }): ReactElement {
-  const { panel, column } = useWorkspace();
+  const { panel } = useWorkspace();
   const { data } = useFirstPage(view);
   if (panel !== "profile" && data !== undefined) {
     const key = `${panel} ${String(view.target.version)}`;
@@ -25,10 +72,7 @@ function Inspector({ view }: { view: View }): ReactElement {
       />
     );
   }
-  if (column === null) {
-    return <p className="p-4 text-muted">Select a column to see its profile.</p>;
-  }
-  return <ColumnProfile view={view} column={column} />;
+  return <Profiles view={view} />;
 }
 
 export function DatasetView({ dataset }: { dataset: DatasetSummary }): ReactElement {
@@ -53,7 +97,7 @@ export function DatasetView({ dataset }: { dataset: DatasetSummary }): ReactElem
       <>
         <Separator className="h-px bg-line" />
         <Panel id="chart" defaultSize="50" minSize="25">
-          <ChartPanel view={view} columns={data.columns} />
+          <Analysis view={view} columns={data.columns} />
         </Panel>
       </>
     );

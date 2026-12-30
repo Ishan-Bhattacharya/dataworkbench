@@ -64,9 +64,20 @@ An operation that fails still returns HTTP 200, with `status` set to `failed` an
 
 - For every type: how many cells are filled, blank and `NaN`.
 - Except for lists and structs: distinct values, minimum, maximum and the ten most common values.
-- For numbers: mean, median, sample standard deviation, sum and a 20-bar histogram.
+- For numbers: mean, median, sample standard deviation, sum and a 20-bar histogram. Also the 5th, 25th, 75th and 95th percentiles (interpolated), the interquartile range, skewness, excess kurtosis, and how many values are zero, negative or outliers (more than 1.5 interquartile ranges outside the quartiles).
+- For text: the shortest, longest and average length in characters, and how many cells are empty or only spaces.
+- For dates and times of day on a date: the seconds that pass from the earliest to the latest.
+- For true/false: how many are true.
 
-Statistics leave out blank and `NaN` cells. The histogram also leaves out infinity.
+Statistics leave out blank and `NaN` cells. The histogram also leaves out infinity. A statistic that is undefined is missing, and a warning explains why.
+
+### Summarise a dataset
+
+`dataset.summarise` takes optional `filters` and runs as a background job. It reports the matching rows, the duplicate rows (only the extra copies), the blank cells and, for each column, the blank cells, distinct values and a `flag`: `blank`, `constant` or `unique`.
+
+### Correlate columns
+
+`dataset.correlate` takes a `method` (`pearson` or `spearman`) and optional `filters`, and runs as a background job. It compares every pair of the first 30 number columns over the rows filled in both. A pair without a `value` has a `reason`: `too_few`, `constant` or `infinite`.
 
 ### Charts and selected rows
 
