@@ -1,7 +1,6 @@
 """Long work runs in processes that can be stopped without harm."""
 
 import os
-import signal
 import time
 from collections.abc import Callable, Generator
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -9,6 +8,7 @@ from functools import partial
 from pathlib import Path
 
 import polars as pl
+import psutil
 import pytest
 
 from dataworkbench.contracts import (
@@ -48,7 +48,7 @@ def refuse(_report: Report) -> int:
 
 def die(_report: Report) -> int:
     """End as the system does when memory runs out."""
-    os.kill(os.getpid(), signal.SIGKILL)
+    psutil.Process().kill()
     return 0
 
 
@@ -78,15 +78,6 @@ def code_of(future: Future[int]) -> ErrorCode:
     return caught.value.error.code
 
 
-def is_running(pid: int) -> bool:
-    """Tell whether a process still exists."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
 @pytest.fixture
 def jobs() -> Generator[Jobs]:
     """Provide a runner of its own, closed after the test."""
@@ -104,10 +95,11 @@ def engine(tmp_path: Path, jobs: Jobs) -> Generator[Engine]:
 
 
 @pytest.fixture
-def threads() -> Generator[ThreadPoolExecutor]:
-    """Provide threads that stand in for simultaneous requests."""
+def threads(jobs: Jobs) -> Generator[ThreadPoolExecutor]:
+    """Provide simultaneous requests, cancelled first so a failure cannot hang."""
     with ThreadPoolExecutor(8) as pool:
         yield pool
+        jobs.close()
 
 
 def test_work_leaves_the_engine_process_and_reuses_a_worker(jobs: Jobs) -> None:
@@ -165,7 +157,7 @@ def test_cancelling_ends_the_process(
     jobs.cancel(last.job_id)
     assert code_of(waiting) is ErrorCode.CANCELLED
     jobs.cancel(first.job_id)
-    assert not is_running(int(first.step))
+    assert not psutil.pid_exists(int(first.step))
     until(partial(working, jobs, 1))
     assert jobs.run(REQUEST, "Next", process_id) != int(first.step)
     with pytest.raises(OperationFailedError, match="already finished"):
@@ -185,7 +177,7 @@ def test_closing_leaves_no_process(
     pids = [int(job.step) for job in jobs.listed()[:2]]
     jobs.close()
     assert {code_of(future) for future in found} == {ErrorCode.CANCELLED}
-    assert not any(map(is_running, pids))
+    assert not any(map(psutil.pid_exists, pids))
     with pytest.raises(OperationFailedError, match="cancelled"):
         _ = jobs.run(REQUEST, "Late", process_id)
 

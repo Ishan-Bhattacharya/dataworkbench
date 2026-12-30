@@ -111,9 +111,17 @@ jobs:
       - name: Open the installed app on Linux
         if: matrix.system == 'linux'
         run: |
-          xvfb-run -a bash -c '"$APP" & sleep 20
-            pgrep -af "DataWorkbench AI/engine/engine"
-            import -window root window.png'
+          Xvfb :99 -screen 0 1280x1024x24 &
+          export DISPLAY=:99
+          "$APP" > app.log 2>&1 &
+          running="until pgrep -af '^$DATAWORKBENCH_ENGINE --managed'; do sleep 1; done"
+          timeout 90 bash -c "$running" || { cat app.log; exit 1; }
+          sleep 10
+          import -window root window.png
+          cat app.log
+          colours=$(identify -format %k window.png)
+          echo "The window has $colours colours."
+          test "$colours" -gt 50
       - name: Open the installed app on Windows
         if: matrix.system == 'windows'
         shell: pwsh
