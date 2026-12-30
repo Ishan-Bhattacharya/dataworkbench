@@ -1,0 +1,11 @@
+.env
+.env.*
+__pycache__/
+.venv/
+databench-dev/
+node_modules/
+.ruff_cache/
+target/
+.coverage
+.pytest_cache/
+.mypy_cache/

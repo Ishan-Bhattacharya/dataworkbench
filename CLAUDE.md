@@ -1,0 +1,90 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Status: design stage, tooling only
+
+The repository holds design documents and the quality gate. There is no application code yet, so there is no build command.
+
+```bash
+uv run pytest
+```
+
+```bash
+uv run pytest tests/test_main.py --no-cov
+```
+
+The first runs every test and fails under 90% coverage. The second runs one file.
+
+After every file edit, `uv run ruff check . && uv run mypy .` must pass. `.claude/settings.json` runs it for edit tools; run it yourself after editing through the shell.
+
+## Quality gate
+
+```bash
+uv sync
+pnpm install
+scripts/check.sh
+```
+
+`scripts/check.sh` must pass before any change is done. It needs `pnpm` 10 on PATH (the installed Corepack is too old to fetch pnpm) and, once `Cargo.toml` exists, a Rust toolchain.
+
+Rules, all of which apply to new code:
+
+- No stubs: no function body that is only `...`, `pass`, a docstring or `raise NotImplementedError`. Protocol methods, `@abstractmethod` and `@overload` are exempt.
+- Zero warnings. Fix the code. Do not add `noqa`, `type: ignore` or `eslint-disable`; the gate ignores or rejects them.
+- Nesting depth is at most 2 blocks inside a function.
+- No inline expressions: no ternaries, lambdas or walrus in Python; no ternaries, inline callbacks or computed JSX props in TypeScript.
+- No duplicate code (jscpd, 0% threshold, 40 tokens) and no duplicate functions.
+- Strict typing: Pyright `strict`, mypy `strict` with explicit `Any` banned, `tsc` strict plus `typescript-eslint` `strictTypeChecked`.
+
+Comments:
+
+- Comment only critical, error-prone code, not everywhere. Keep each one very short.
+- Ask before adding a comment.
+- Never put critical information (secrets, credentials, security details, anything sensitive) in a comment without asking first.
+
+ESLint stays on 9 and TypeScript on 6.0: ESLint 10 needs Node 22.18 or newer, and `typescript-eslint` does not support TypeScript 7.
+
+- `doc/explainer/desc.md`: vision, components, constraints, initial release scope
+- `doc/explainer/sys-des.md`: architecture, state machines, operation contracts, metadata ER model, process layout (Mermaid)
+- `doc/explainer/stack.md`: chosen technology per component, each staged Core / Next / Later
+- `doc/mockup/mock_wireframe.png`: main workspace layout
+
+**Git:** this project has its own repository, but the user's home directory (`/home/global-rex`) is also a git repository. Run git commands from inside this project; from anywhere else under home, `git add -A` or `git clean` would act on the whole home directory, including credentials.
+
+## What is being built
+
+DataWorkbench AI: a local-first desktop IDE for structured data analysis. The spreadsheet is the central workspace, and the selection drives the inspector, statistics and charts. An optional AI copilot plans operations; the local engine executes them.
+
+## Architecture
+
+Two main processes, designed as a modular monolith:
+
+1. **Tauri v2 desktop**: React/TypeScript WebView plus a Rust core. Rust owns the sidecar lifecycle, relays between the WebView (Tauri IPC) and the backend (authenticated loopback HTTP, SSE for progress and events), and reads API keys from the OS credential manager.
+2. **Python sidecar** (FastAPI, packaged with PyInstaller): hosts the Interconnect, job controller and AI controller, and dispatches CPU work to a bounded pool of analytical worker processes.
+
+**The Interconnect is the key abstraction.** GUI forms, AI tool calls and pipeline replay all submit the same typed `OperationRequest`, checked against a shared operation registry (`OperationDefinition`: parameter schema, accepted types, handler, effect type, preview support, approval policy). The path is: resolve dataset/version/scope → validate → enforce policy → dispatch job → registered handler → typed `OperationResult` → persist → emit `WorkspaceEvent`. Add an analytical capability by registering an operation, not by adding a GUI-only or AI-only path.
+
+**Data model.** Imported sources are immutable. Data-changing operations go preview → approval → commit, and a commit rechecks that the input version is still current (if stale, preview again) before atomically writing a new dataset version and its operation record. Filtering, sorting and inspection are view-only queries and create no version. Parquet holds datasets and checkpoints; SQLite (SQLAlchemy/Alembic) holds metadata and operation history. Rows have stable IDs, and cached query results and profiles are keyed by version.
+
+**AI flow.** Try the offline parser first, then a cloud provider if allowed and configured (Groq, with OpenRouter free models as fallback). Model output is only a structured plan, which goes through the Interconnect like any other request, inside a bounded plan/validate/execute loop. If no provider is available, control returns to the GUI.
+
+## Constraints that shape implementation
+
+- The AI never supplies numerical results; it interprets verified engine output.
+- Never execute unrestricted model-generated code or SQL. Permissions are enforced independently of model output, and AI-initiated dataset modifications need explicit user approval.
+- Raw records are not sent to the cloud by default. Schema, identifiers and aggregate statistics also count as potentially sensitive.
+- Cloud AI is optional and BYOK: no bundled secrets, no required local LLM, no silent selection of paid models. Manual analytics must work fully offline.
+- Failed or cancelled operations must not corrupt committed data.
+- The grid is virtualised with paginated data access. The benchmark target is 1M rows × 20 columns on a 16 GB machine.
+- Initial formats are CSV, TSV and Parquet. Unstructured data, AutoML, cloud collaboration and dashboard publishing are out of initial scope.
+
+## Build order
+
+Follow the stages in `stack.md`. Core covers import, grid, profiling, cleaning, versioning, basic charts and export. Encoding, temporal features and statistical tests come incrementally after it. The copilot is integrated only once the shared operation contract works reliably.
+
+Planned tooling not yet set up: Hypothesis (Python); Prettier, Vitest and Playwright (frontend); rustfmt (Rust).
+
+## Known doc conflict
+
+The wireframe labels the copilot "Local AI (Ollama)", but the written docs specify optional cloud inference with BYOK and list no Ollama support. Confirm with the user before building provider UI from the mockup.

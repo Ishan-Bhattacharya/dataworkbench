@@ -1,0 +1,10 @@
+{
+  "threshold": 0,
+  "exitCode": 1,
+  "minTokens": 40,
+  "minLines": 4,
+  "gitignore": true,
+  "format": ["python", "typescript", "tsx", "javascript", "rust"],
+  "ignore": ["**/node_modules/**", "**/databench-dev/**", "**/.venv/**", "**/graphify-out/**", "**/target/**"],
+  "reporters": ["console"]
+}
