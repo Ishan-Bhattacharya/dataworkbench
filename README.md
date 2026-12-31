@@ -167,3 +167,7 @@ Stopping the engine through its managed mode cancels every job.
 ## Develop
 
 See [CLAUDE.md](CLAUDE.md) for the design and the quality gate.
+
+## Licence
+
+[MIT](LICENSE)
