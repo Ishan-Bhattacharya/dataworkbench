@@ -1,6 +1,6 @@
 [project]
 name = "dataworkbench"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first desktop IDE for structured data analysis"
 readme = "README.md"
 license = "MIT"

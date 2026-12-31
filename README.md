@@ -4,7 +4,7 @@ A local-first desktop IDE for structured data analysis. This is early work. The 
 
 ## Install
 
-No version has been released yet. When one is, its installers will be on the [releases page](https://github.com/Ishan-Bhattacharya/dataworkbench/releases).
+The installers of every released version are on the [releases page](https://github.com/Ishan-Bhattacharya/dataworkbench/releases).
 
 | System | File | To install |
 |---|---|---|
