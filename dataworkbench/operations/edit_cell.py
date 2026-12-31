@@ -150,7 +150,7 @@ def read_value(dtype: pl.DataType, text: str) -> pl.Series:
     except (TypeError, ValueError, InvalidOperation, PolarsError) as error:
         raise OperationFailedError(
             ErrorCode.INVALID_PARAMETERS,
-            f'"{text}" cannot be stored in a {dtype} column.',
+            f'"{text}" cannot be stored in this {dtype} column.',
         ) from error
 
 
