@@ -16,7 +16,12 @@ from dataworkbench.contracts import (
     OperationRequest,
     OperationResult,
 )
-from dataworkbench.operations.edit_cell import read_value
+from dataworkbench.operations.edit_cell import (
+    EditCellParameters,
+    edit_cell,
+    read_value,
+)
+from dataworkbench.storage import ROW_ID
 from tests.engine import Engine, error_code
 
 LARGE = 2**53 + 1
@@ -277,3 +282,31 @@ def test_refuses_to_blank_a_type_that_cannot_be_edited(
     request = edit_request(engine, dataset_id, Typed("many", 0, None))
     result = engine.interconnect.submit(request)
     assert error_code(result) is ErrorCode.INVALID_PARAMETERS
+
+
+def nanosecond_times() -> pl.DataFrame:
+    """Two rows, one holding nanoseconds."""
+    stamps = pl.Series("at", [36_000_123_456_789, 36_000_123_456_000], dtype=pl.Int64)
+    return pl.DataFrame([
+        pl.Series(ROW_ID, [0, 1], dtype=pl.Int64),
+        stamps.cast(pl.Time).alias("time"),
+        stamps.cast(pl.Datetime("ns")).alias("stamp"),
+    ])
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [("time", "11:00:00.123456"), ("stamp", "1970-01-01T11:00:00.123456")],
+)
+def test_nanoseconds_are_never_dropped(column: str, value: str) -> None:
+    """An edit never loses digits that cannot be typed."""
+    parameters = EditCellParameters(column=column, row_id=0, value=value)
+    with pytest.raises(OperationFailedError, match="nanoseconds"):
+        _ = edit_cell(nanosecond_times().lazy(), parameters)
+
+
+@pytest.mark.parametrize(("row_id", "value"), [(0, None), (1, "11:00:00")])
+def test_a_time_without_loss_is_still_editable(row_id: int, value: str | None) -> None:
+    """Blanking, or editing a whole value, is allowed."""
+    parameters = EditCellParameters(column="time", row_id=row_id, value=value)
+    _ = edit_cell(nanosecond_times().lazy(), parameters)

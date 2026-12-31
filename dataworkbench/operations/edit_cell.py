@@ -77,7 +77,6 @@ def read_float(dtype: pl.DataType, text: str) -> pl.Series:
     """Read a number that the column gives back as it was typed."""
     number = exact_number(text)
     stored = pl.Series([float(number)], dtype=pl.Float64).cast(dtype)
-    # A short float shows as its long form in the grid, so both forms count.
     shown = {Decimal(repr(stored.item())), Decimal(stored.cast(pl.String).item())}
     if not number.is_finite() or number not in shown:
         raise ValueError
@@ -154,6 +153,18 @@ def read_value(dtype: pl.DataType, text: str) -> pl.Series:
         ) from error
 
 
+def refuse_lost_nanoseconds(dtype: pl.DataType, stored: pl.Series) -> None:
+    """Refuse to replace a value holding digits that typed text cannot."""
+    nanoseconds = dtype == pl.Time
+    if isinstance(dtype, pl.Datetime):
+        nanoseconds = dtype.time_unit == "ns"
+    if nanoseconds and (stored.to_physical() % 1000).sum():
+        raise OperationFailedError(
+            ErrorCode.INVALID_PARAMETERS,
+            "This value has nanoseconds, which editing would drop.",
+        )
+
+
 def edit_cell(frame: pl.LazyFrame, parameters: EditCellParameters) -> Change:
     """Change one cell of the row with the given identifier."""
     dtype = column_type(frame, parameters.column)
@@ -163,7 +174,9 @@ def edit_cell(frame: pl.LazyFrame, parameters: EditCellParameters) -> Change:
         value = pl.lit(read_value(dtype, parameters.value)).first()
     column = cs.by_name(parameters.column).as_expr()
     row = pl.col(ROW_ID) == parameters.row_id
-    same = frame.filter(row).select(column.eq_missing(value)).collect().to_series()
+    held = frame.filter(row).select(column, column.eq_missing(value).alias(ROW_ID))
+    found = held.collect()
+    same = found.get_column(ROW_ID)
     if same.is_empty():
         raise OperationFailedError(
             ErrorCode.ROW_NOT_FOUND, "That row is no longer in the dataset."
@@ -172,6 +185,8 @@ def edit_cell(frame: pl.LazyFrame, parameters: EditCellParameters) -> Change:
         raise OperationFailedError(
             ErrorCode.INVALID_PARAMETERS, "The cell already holds that value."
         )
+    if parameters.value is not None:
+        refuse_lost_nanoseconds(dtype, found.to_series())
     cells = pl.when(row).then(value).otherwise(column)
     changed = frame.with_columns(cells.alias(parameters.column))
     affected = pl.Series([parameters.row_id], dtype=pl.Int64)

@@ -20,13 +20,22 @@ import { usePalette } from "../theme";
 import { sheetOf } from "../workspace/sheets";
 import { useWorkspace } from "../workspace/store";
 import { blocksFor, toCell, toColumns } from "./cells";
-import { cellAt, clearedItem, editAt } from "./edit";
+import {
+  cellAt,
+  clearedItem,
+  editFor,
+  originAt,
+  originOf,
+  placed,
+  type Origin,
+} from "./edit";
 import { toGridTheme } from "./gridTheme";
 import { nextScroll, ROW_HEIGHT } from "./scroll";
 import { gridSelection, isSelected, NOTHING, rangeOf } from "./selection";
 import { SelectedRows } from "./SelectedRows";
 import { useEdit } from "./useEdit";
 
+const KEYBINDINGS = { paste: false };
 const SETTLE_MS = 50;
 
 export function DataGrid({ view }: { view: View }): ReactElement {
@@ -89,23 +98,28 @@ export function DataGrid({ view }: { view: View }): ReactElement {
 
   function getCell(item: Item): GridCell {
     const value = cellAt(loaded, columns, item, pending);
-    return toCell(value, columns[item[0]]?.dtype ?? "", blank);
+    const shownCell = toCell(value, columns[item[0]]?.dtype ?? "", blank);
+    const origin = originAt(loaded, columns, item);
+    return placed(shownCell, origin, pending !== null);
   }
-  function write(item: Item, text: string): void {
-    const edit = editAt(loaded, columns, item, text);
+  function write(origin: Origin | null, text: string): void {
+    if (origin === null) {
+      return;
+    }
+    const edit = editFor(origin, text);
     if (edit !== null) {
       save(edit, blocks);
     }
   }
-  function edited(item: Item, typed: EditableGridCell): void {
+  function edited(_item: Item, typed: EditableGridCell): void {
     if (typed.kind === GridCellKind.Text) {
-      write(item, typed.data);
+      write(originOf(typed), typed.data);
     }
   }
   function cleared(chosenCells: GridSelection): boolean {
     const item = clearedItem(chosenCells);
     if (item !== null) {
-      write(item, "");
+      write(originAt(loaded, columns, item), "");
     }
     return false;
   }
@@ -202,6 +216,7 @@ export function DataGrid({ view }: { view: View }): ReactElement {
           onGridSelectionChange={select}
           onCellEdited={edited}
           onDelete={cleared}
+          keybindings={KEYBINDINGS}
           onVisibleRegionChanged={scrolled}
           onColumnResize={resized}
           smoothScrollX

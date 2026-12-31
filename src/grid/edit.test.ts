@@ -1,8 +1,12 @@
-import { CompactSelection, type GridSelection } from "@glideapps/glide-data-grid";
+import {
+  CompactSelection,
+  GridCellKind,
+  type GridSelection,
+} from "@glideapps/glide-data-grid";
 import { expect, test } from "vitest";
 
 import type { PageData } from "../engine/contracts";
-import { cellAt, clearedItem, editAt } from "./edit";
+import { cellAt, clearedItem, editFor, originAt, originOf, placed } from "./edit";
 import { NOTHING } from "./selection";
 
 const COLUMNS = [
@@ -20,6 +24,19 @@ const PAGE: PageData = {
   ],
 };
 const LOADED = new Map([[0, PAGE]]);
+
+function editAt(
+  loaded: Map<number, PageData>,
+  columns: PageData["columns"],
+  item: [number, number],
+  text: string,
+): ReturnType<typeof editFor> {
+  const origin = originAt(loaded, columns, item);
+  if (origin === null) {
+    return null;
+  }
+  return editFor(origin, text);
+}
 
 function namesTheRowShown(): void {
   expect(editAt(LOADED, COLUMNS, [1, 1], "West")).toEqual({
@@ -84,3 +101,30 @@ function showsWhatIsSaving(): void {
   expect(cellAt(LOADED, COLUMNS, [1, 200], pending)).toBeUndefined();
 }
 test("the cell being saved shows its new text", showsWhatIsSaving);
+
+const SHOWN = {
+  kind: GridCellKind.Text,
+  data: "3",
+  displayData: "3",
+  allowOverlay: true,
+} as const;
+
+function keepsTheRowTheEditorOpenedOn(): void {
+  const open = placed(SHOWN, originAt(LOADED, COLUMNS, [0, 0]), false);
+  const origin = originOf({ ...open });
+  expect(origin).not.toBeNull();
+  const resorted = { ...PAGE, row_ids: [7, 41], rows: [PAGE.rows[1] ?? []] };
+  expect(originAt(new Map([[0, resorted]]), COLUMNS, [0, 0])?.rowId).toBe(7);
+  expect(origin && editFor(origin, "9")).toEqual({
+    rowId: 41,
+    column: "qty",
+    value: "9",
+  });
+}
+test("an open editor writes to the row it opened on", keepsTheRowTheEditorOpenedOn);
+
+function opensNoEditorWhileSaving(): void {
+  expect(placed(SHOWN, null, true)).toHaveProperty("allowOverlay", false);
+  expect(placed(SHOWN, null, false)).toHaveProperty("allowOverlay", true);
+}
+test("no editor opens while an edit saves", opensNoEditorWhileSaving);

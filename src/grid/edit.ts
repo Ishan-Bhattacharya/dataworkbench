@@ -1,4 +1,4 @@
-import type { GridSelection, Item } from "@glideapps/glide-data-grid";
+import type { GridCell, GridSelection, Item } from "@glideapps/glide-data-grid";
 
 import type { ColumnInfo, Json, PageData } from "../engine/contracts";
 import { BLOCK_ROWS } from "../engine/queries";
@@ -17,12 +17,20 @@ function shownText(value: Json): string {
   return cellText(value);
 }
 
-export function editAt(
+export interface Origin {
+  rowId: number;
+  column: string;
+  dtype: string;
+  before: Json;
+}
+
+type PlacedCell = GridCell & { origin?: Origin | null };
+
+export function originAt(
   loaded: Map<number, PageData>,
   columns: ColumnInfo[],
   [at, row]: Item,
-  text: string,
-): CellEdit | null {
+): Origin | null {
   const page = loaded.get(Math.floor(row / BLOCK_ROWS));
   const index = row % BLOCK_ROWS;
   const rowId = page?.row_ids[index];
@@ -31,10 +39,31 @@ export function editAt(
   if (rowId === undefined || before === undefined || column === undefined) {
     return null;
   }
-  if (kindOf(column.dtype) === "other" || text === shownText(before)) {
+  return { rowId, column: column.name, dtype: column.dtype, before };
+}
+
+export function editFor(origin: Origin, text: string): CellEdit | null {
+  const { rowId, column, dtype, before } = origin;
+  if (kindOf(dtype) === "other" || text === shownText(before)) {
     return null;
   }
-  return { rowId, column: column.name, value: text || null };
+  return { rowId, column, value: text || null };
+}
+
+export function placed(
+  cell: GridCell,
+  origin: Origin | null,
+  saving: boolean,
+): GridCell {
+  let next: PlacedCell = { ...cell, origin };
+  if (saving) {
+    next = { ...next, allowOverlay: false };
+  }
+  return next;
+}
+
+export function originOf(cell: PlacedCell): Origin | null {
+  return cell.origin ?? null;
 }
 
 export function cellAt(
