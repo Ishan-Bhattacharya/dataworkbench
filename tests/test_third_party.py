@@ -80,6 +80,12 @@ def test_a_library_without_a_licence_file_gets_the_standard_text() -> None:
     assert "Permission is hereby granted" in text
 
 
+def test_the_licence_of_the_mac_libraries_has_a_text() -> None:
+    """The Mac libraries offer three licences and bring no licence file."""
+    text = third_party.standard_text("Zlib OR Apache-2.0 OR MIT", "Mads Marquart")
+    assert "This software is provided 'as-is'" in text
+
+
 def test_a_licence_without_any_text_stops_the_build() -> None:
     """No library is shipped with its terms missing."""
     with pytest.raises(LookupError, match=r"Secret-1\.0"):
