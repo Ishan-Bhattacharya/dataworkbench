@@ -77,6 +77,7 @@ def test_operations_are_discoverable(client: TestClient) -> None:
         "clean.fill_blanks": "modify",
         "clean.remove_duplicates": "modify",
         "clean.change_type": "modify",
+        "clean.edit_cell": "modify",
         "dataset.history": "read",
         "dataset.undo": "restore",
         "dataset.redo": "restore",
