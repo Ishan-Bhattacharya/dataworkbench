@@ -116,8 +116,10 @@ jobs:
       - name: Open the installed app on Linux
         if: matrix.system == 'linux'
         run: |
-          Xvfb :99 -screen 0 1280x1024x24 &
-          export DISPLAY=:99
+          mkfifo screen
+          Xvfb -displayfd 3 -screen 0 1280x1024x24 3> screen &
+          read -r number < screen
+          export DISPLAY=":$number"
           "$APP" > app.log 2>&1 &
           running="until pgrep -af '^$DATAWORKBENCH_ENGINE --managed'; do sleep 1; done"
           timeout 90 bash -c "$running" || { cat app.log; exit 1; }
