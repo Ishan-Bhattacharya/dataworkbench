@@ -14,3 +14,4 @@ graphify-out/
 dist/
 src-tauri/gen/
 /doc/
+CLAUDE.local.md

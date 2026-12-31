@@ -88,8 +88,6 @@ ESLint stays on 9 and TypeScript on 6.0: ESLint 10 needs Node 22.18 or newer, an
 - `doc/explainer/stack.md`: chosen technology per component, each staged Core / Next / Later
 - `doc/mockup/mock_wireframe.png`: main workspace layout
 
-**Git:** this project has its own repository, but the user's home directory (`/home/global-rex`) is also a git repository. Run git commands from inside this project; from anywhere else under home, `git add -A` or `git clean` would act on the whole home directory, including credentials.
-
 ## What is being built
 
 DataWorkbench AI: a local-first desktop IDE for structured data analysis. The spreadsheet is the central workspace, and the selection drives the inspector, statistics and charts. An optional AI copilot plans operations; the local engine executes them.
