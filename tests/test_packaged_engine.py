@@ -1,8 +1,10 @@
 """The engine works as a separate program, from source or as it is installed."""
 
+import json
 import os
 import subprocess
 import sys
+import tomllib
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -12,6 +14,7 @@ from pathlib import Path
 import httpx2
 import polars as pl
 import psutil
+import pytest
 from pydantic import JsonValue
 
 from dataworkbench.__main__ import ACCESS_VARIABLE
@@ -232,3 +235,18 @@ def test_times_keep_their_zone(tmp_path: Path) -> None:
         profile = engine.request("dataset.profile_column", {"column": "at"}, dataset, 1)
         assert engine.send(profile).data is not None
         engine.stop()
+
+
+@pytest.mark.skipif(PACKAGED not in os.environ, reason="only an installer has the file")
+def test_the_app_brings_the_licences_of_its_libraries() -> None:
+    """Every library that the project names is listed with its licence."""
+    folder = Path(os.environ[PACKAGED]).parent.parent
+    lines = (folder / "THIRD-PARTY-LICENCES.txt").read_text("utf-8").splitlines()
+    listed = {line.split(" ")[0].lower() for line in lines}
+    project = Path(__file__).parent.parent
+    python = tomllib.loads((project / "pyproject.toml").read_text("utf-8"))
+    shell = tomllib.loads((project / "src-tauri" / "Cargo.toml").read_text("utf-8"))
+    interface = json.loads((project / "package.json").read_text("utf-8"))
+    engine = {name.split(">=")[0] for name in python["project"]["dependencies"]}
+    declared = engine | set(shell["dependencies"]) | set(interface["dependencies"])
+    assert declared <= listed

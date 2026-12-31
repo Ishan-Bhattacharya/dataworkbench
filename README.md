@@ -171,3 +171,5 @@ See [CLAUDE.md](CLAUDE.md) for the design and the quality gate.
 ## Licence
 
 [MIT](LICENSE)
+
+The installers also contain other people's libraries. `THIRD-PARTY-LICENCES.txt`, in the folder where the app is installed, lists each one with its licence and the address of its source code.

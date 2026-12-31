@@ -1,0 +1,47 @@
+[[library]]
+name = "OpenSSL"
+licence = "Apache-2.0"
+source = "https://www.openssl.org"
+holders = "The OpenSSL Project Authors"
+
+[[library]]
+name = "libffi"
+licence = "MIT"
+source = "https://github.com/libffi/libffi"
+holders = "Anthony Green, Red Hat, Inc and others"
+
+[[library]]
+name = "Expat"
+licence = "MIT"
+source = "https://github.com/libexpat/libexpat"
+holders = "Thai Open Source Software Center Ltd and Clark Cooper, Expat maintainers"
+
+[[library]]
+name = "mpdecimal"
+licence = "BSD-2-Clause"
+source = "https://www.bytereef.org/mpdecimal"
+holders = "Stefan Krah"
+
+[[library]]
+name = "bzip2"
+licence = "bzip2-1.0.6"
+source = "https://sourceware.org/bzip2"
+holders = "Julian R Seward"
+
+[[library]]
+name = "Rust standard library"
+licence = "MIT OR Apache-2.0"
+source = "https://github.com/rust-lang/rust"
+holders = "The Rust Project contributors"
+
+[[library]]
+name = "Tauri GStreamer plugin"
+licence = "MIT OR Apache-2.0"
+source = "https://github.com/tauri-apps/tauri-gstreamer-plugin"
+holders = "Tauri Programme within The Commons Conservancy"
+
+[[library]]
+name = "gstreamer-rs"
+licence = "MIT OR Apache-2.0"
+source = "https://gitlab.freedesktop.org/gstreamer/gstreamer-rs"
+holders = "Sebastian Dröge and the gstreamer-rs contributors"

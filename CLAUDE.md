@@ -44,6 +44,8 @@ Operations that write a file for the user take a `Destination` and write through
 
 `scripts/package_engine.sh` turns the engine into `target/engine` with PyInstaller, and `scripts/package_app.sh <deb|nsis|dmg>` puts it in an installer. PyInstaller cannot see a module loaded by name, so everything under `dataworkbench` is collected; a library loaded by name must be added there. `tests/test_packaged_engine.py` runs the engine as a separate program, from source by default or the one named by `DATAWORKBENCH_ENGINE`; extend it when an operation uses a new library. `.github/workflows/installers.yml` runs on tags `v*` (draft release) and `try-<linux|windows|mac>-<n>` (test build).
 
+`scripts/third_party.py` writes `THIRD-PARTY-LICENCES.txt` for the installer from what PyInstaller packed and what `pnpm` and `cargo` list; it stops the build if a library has no licence text. A library that no tool lists, because it is compiled into Python or Rust or added by Tauri's packager, goes in `scripts/licence_texts/built_in.toml`, and a missing standard text beside it.
+
 Two Windows traps in the engine: workers must not inherit the pipe that `private_input()` (`__main__.py`) reads, or SciPy never finishes loading in them; and a worker killed while starting leaves its pipe open, so `jobs.py` also waits for the process itself.
 
 To add an operation, create a module in `dataworkbench/operations/` with a parameter model, a handler and an `OperationDefinition`, and list it in `operations/__init__.py`. To change a metadata table, edit `tables.py` and add a revision in `migrations/versions/`; a test fails if they differ.

@@ -5,7 +5,11 @@
     "category": "Productivity",
     "shortDescription": "Local-first desktop IDE for structured data analysis",
     "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"],
-    "resources": { "../target/engine/": "engine/" },
+    "resources": {
+      "../target/engine/": "engine/",
+      "../target/THIRD-PARTY-LICENCES.txt": "THIRD-PARTY-LICENCES.txt",
+      "../LICENSE": "LICENSE"
+    },
     "windows": { "nsis": { "installMode": "currentUser", "installerHooks": "installer.nsh" } },
     "macOS": { "signingIdentity": "-", "minimumSystemVersion": "14.0" }
   }
