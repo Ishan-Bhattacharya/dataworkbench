@@ -200,4 +200,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" installers/*
+        run: gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" installers/*/*
