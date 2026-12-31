@@ -284,6 +284,22 @@ def test_a_cancelled_preview_changes_nothing(
     assert engine.metadata.datasets()[0].current_version == 1
 
 
+def test_a_cancelled_copy_leaves_nothing(
+    engine: Engine, threads: ThreadPoolExecutor, tmp_path: Path
+) -> None:
+    """Only the original remains, and its name is still free."""
+    source = tmp_path / "big.parquet"
+    pl.DataFrame({"a": range(20_000_000)}).write_parquet(source)
+    dataset = engine.load_id(source)
+    request = engine.request("dataset.save_as", {"name": "Copy"}, dataset, 1)
+    job, result = cancel_when_listed(engine, threads, request)
+    assert (job.title, job.dataset_id) == ("Save Copy", dataset)
+    assert error_code(result) is ErrorCode.CANCELLED
+    assert [path.name for path in engine.published()] == [dataset]
+    assert [found.name for found in engine.metadata.datasets()] == ["big.parquet"]
+    assert engine.interconnect.submit(request).error is None
+
+
 def test_only_the_user_can_cancel(engine: Engine) -> None:
     """The AI must not stop work the user started."""
     request = engine.request("job.cancel", {"job_id": "any"})

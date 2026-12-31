@@ -1,4 +1,5 @@
 import { create, type StoreApi } from "zustand";
+import { shallow } from "zustand/shallow";
 
 import {
   DEFAULT_CHOICES,
@@ -7,172 +8,381 @@ import {
   type ChartChoices,
 } from "../chart/choices";
 import type {
-  ChartData,
+  ChartKind,
   ChartSpec,
   Filter,
-  Mark,
   Method,
   SavedChart,
   SortKey,
-  Target,
 } from "../engine/contracts";
-import { DEFAULT_TEST, type TestChoices } from "../inference/questions";
+import type { TestChoices } from "../inference/questions";
+import {
+  BLANK,
+  changeSheet,
+  closeSheet,
+  dataSheet,
+  dataSheetId,
+  finishTool,
+  forgetPlot,
+  NO_SHEETS,
+  savedPlotSheet,
+  sheetOf,
+  showSheet,
+  type Draft,
+  type Pick,
+  type Result,
+  type Sheet,
+  type Sheets,
+  type Tool,
+} from "./sheets";
 
-export type Panel = "profile" | "fill" | "duplicates" | "type";
-export type Inspected = "column" | "dataset";
-export type Area = "chart" | "correlation" | "tests";
+export type RibbonTab = "data" | "plot" | "transform";
 
-export interface DrawnChart {
-  target: Target;
-  filters: Filter[];
-  chart: ChartData;
-  spec: ChartSpec;
-  notes: string[];
-}
+const RESULTS: Partial<Record<Tool, Result>> = {
+  chart: "chart",
+  savePlot: "chart",
+  correlation: "correlation",
+  tests: "tests",
+};
+const CLEANING: Tool[] = ["fill", "duplicates", "type"];
+const PLOT_TOOLS: Tool[] = ["filter", "column", "dataset", "chart", "savePlot"];
 
-export interface Pick {
-  drawn: DrawnChart;
-  marks: Mark[];
-}
-
-interface Workspace {
-  datasetId: string | null;
-  column: string | null;
-  filters: Filter[];
-  sort: SortKey[];
-  panel: Panel;
-  inspecting: Inspected;
-  area: Area;
-  method: Method;
-  test: TestChoices;
-  filtering: boolean;
-  charting: boolean;
-  exporting: boolean;
-  chart: ChartChoices;
-  savedChart: string | null;
-  pick: Pick | null;
+export interface Workspace extends Sheets {
+  plots: number;
+  ribbon: RibbonTab;
+  ribbonOpen: boolean;
+  fileOpen: boolean;
   problem: string | null;
   notice: string | null;
   open: (datasetId: string) => void;
+  openSheet: (id: string) => void;
+  close: (id: string) => void;
+  change: (id: string, changes: Partial<Sheet>) => void;
+  finish: (id: string, tool: Tool, next: Tool) => void;
+  setDraft: (draft: Draft) => void;
   selectColumn: (column: string) => void;
   setFilters: (filters: Filter[]) => void;
   setSort: (sort: SortKey[]) => void;
-  show: (panel: Panel) => void;
-  inspect: (inspecting: Inspected) => void;
-  showArea: (area: Area) => void;
+  openRibbon: (ribbon: RibbonTab) => void;
+  toggleRibbon: () => void;
+  toggleBottom: () => void;
+  showFile: (fileOpen: boolean) => void;
+  chooseTool: (tool: Tool) => void;
+  choosePlot: (kind: ChartKind) => void;
   chooseMethod: (method: Method) => void;
   chooseTest: (changes: Partial<TestChoices>) => void;
   openPair: (x: string, y: string) => void;
-  toggleFiltering: () => void;
-  toggleCharting: () => void;
-  toggleExporting: () => void;
   choose: (changes: Partial<ChartChoices>) => void;
   openChart: (saved: SavedChart) => void;
-  nameChart: (chartId: string | null) => void;
+  forgetChart: (chartId: string) => void;
+  movePlotOut: (spec: ChartSpec) => void;
+  movePlotDown: (spec: ChartSpec | null) => void;
   setPick: (pick: Pick | null) => void;
+  showRows: () => void;
   report: (problem: string | null) => void;
   announce: (notice: string | null) => void;
 }
 
+type Update = Partial<Workspace>;
+
 export const EMPTY = {
-  datasetId: null,
-  column: null,
-  filters: [],
-  sort: [],
-  panel: "profile",
-  inspecting: "column",
-  area: "chart",
-  method: "pearson",
-  test: DEFAULT_TEST,
-  filtering: false,
-  charting: false,
-  exporting: false,
-  chart: DEFAULT_CHOICES,
-  savedChart: null,
-  pick: null,
+  ...NO_SHEETS,
+  plots: 0,
+  ribbon: "data",
+  ribbonOpen: true,
+  fileOpen: false,
   problem: null,
   notice: null,
-} satisfies Partial<Workspace>;
+} satisfies Update;
+
+function using(sheet: Sheet, tool: Tool): Partial<Sheet> {
+  let { draft } = sheet;
+  if (sheet.tool !== tool) {
+    draft = {};
+  }
+  const result = RESULTS[tool];
+  if (result === undefined) {
+    return { tool, draft };
+  }
+  return { tool, draft, result, bottomOpen: true };
+}
+
+function redrawn({ pick }: Sheet): Partial<Sheet> {
+  if (pick?.kept === true) {
+    return { savedChart: null };
+  }
+  return { savedChart: null, pick: null };
+}
+
+function goToData(
+  state: Workspace,
+  changesFor: (sheet: Sheet) => Partial<Sheet>,
+): Update {
+  const { datasetId } = state;
+  if (datasetId === null) {
+    return {};
+  }
+  const sheet = dataSheet(state, datasetId);
+  const content = { ...sheet, ...changesFor(sheet) };
+  return showSheet(state, dataSheetId(datasetId), content);
+}
+
+function addPlot(state: Workspace, content: Partial<Sheet>): Update {
+  const plots = state.plots + 1;
+  const plot: Sheet = { ...BLANK, kind: "plot", tool: "chart", ...content };
+  return { ...showSheet(state, `plot ${plots.toString()}`, plot), plots };
+}
+
+function goTo(state: Workspace, id: string): Update {
+  const content = sheetOf(state, id);
+  if (content === undefined) {
+    return {};
+  }
+  return showSheet(state, id, content);
+}
+
+function moveOut(state: Workspace, spec: ChartSpec): Update {
+  const { datasetId, column, filters, savedChart, result, bottomOpen } = state;
+  let { pick, tool, draft } = state;
+  if (RESULTS[tool] === "chart") {
+    tool = "column";
+    draft = {};
+  }
+  const chart = pinned(state.chart, spec);
+  const plot = { datasetId, column, filters, chart, savedChart, pick };
+  if (pick !== null) {
+    pick = { ...pick, kept: true };
+  }
+  const hidden = result === "chart";
+  const emptied = { chart: DEFAULT_CHOICES, savedChart: null };
+  const left: Partial<Sheet> = { tool, draft, pick, ...emptied };
+  const rest = { ...state, ...left, bottomOpen: bottomOpen && !hidden };
+  const opened = savedPlotSheet(state, savedChart ?? "");
+  if (opened !== undefined) {
+    return goTo(rest, opened);
+  }
+  return addPlot(rest, plot);
+}
+
+function isOpen(state: Workspace, datasetId: string): boolean {
+  return state.sheets.includes(dataSheetId(datasetId));
+}
+
+function replacedPlot(data: Sheet): Partial<Sheet> {
+  const { datasetId, column, filters, chart } = data;
+  return { datasetId, column, filters, chart };
+}
+
+function moveDown(state: Workspace, spec: ChartSpec | null): Update {
+  const { sheet, datasetId, filters } = state;
+  if (sheet === null || datasetId === null) {
+    return {};
+  }
+  let { chart, savedChart } = state;
+  if (spec !== null) {
+    chart = pinned(chart, spec);
+  }
+  let next: Workspace = { ...state, ...closeSheet(state, sheet) };
+  const data = dataSheet(next, datasetId);
+  const notices: string[] = [];
+  if (
+    JSON.stringify(data.filters) !== JSON.stringify(filters) &&
+    isOpen(state, datasetId)
+  ) {
+    savedChart = null;
+    notices.push("The plot now uses the filters of its data.");
+  }
+  if (data.savedChart === null && !shallow(data.chart, DEFAULT_CHOICES)) {
+    next = { ...next, ...addPlot(next, replacedPlot(data)) };
+    notices.push("The plot that was there now has its own sheet.");
+  }
+  let { pick } = data;
+  if (pick?.kept !== true) {
+    pick = null;
+  }
+  let shown = filters;
+  if (isOpen(state, datasetId)) {
+    shown = data.filters;
+  }
+  const moved = { filters: shown, chart, savedChart, pick };
+  const content = { ...data, ...using(data, "chart"), ...moved };
+  const { plots } = next;
+  const notice = notices.join(" ") || null;
+  return { ...showSheet(next, dataSheetId(datasetId), content), plots, notice };
+}
 
 function build(set: StoreApi<Workspace>["setState"]): Workspace {
-  function flip({ filtering }: Workspace): Partial<Workspace> {
-    return { filtering: !filtering };
+  function flipRibbon({ ribbonOpen }: Workspace): Update {
+    return { ribbonOpen: !ribbonOpen };
   }
-  function flipChart({ charting }: Workspace): Partial<Workspace> {
-    return { charting: !charting, pick: null };
-  }
-  function flipExport({ exporting }: Workspace): Partial<Workspace> {
-    return { exporting: !exporting };
+  function flipBottom({ bottomOpen }: Workspace): Update {
+    return { bottomOpen: !bottomOpen };
   }
   return {
     ...EMPTY,
     open(datasetId) {
-      set({ ...EMPTY, datasetId });
+      function show(state: Workspace): Update {
+        const id = dataSheetId(datasetId);
+        return showSheet(state, id, dataSheet(state, datasetId));
+      }
+      set(show);
+    },
+    openSheet(id) {
+      function show(state: Workspace): Update {
+        return goTo(state, id);
+      }
+      set(show);
+    },
+    close(id) {
+      function remove(state: Workspace): Update {
+        return closeSheet(state, id);
+      }
+      set(remove);
+    },
+    change(id, changes) {
+      function merge(state: Workspace): Update {
+        return changeSheet(state, id, changes);
+      }
+      set(merge);
+    },
+    finish(id, tool, next) {
+      function leave(state: Workspace): Update {
+        return finishTool(state, id, tool, next);
+      }
+      set(leave);
+    },
+    setDraft(draft) {
+      set({ draft });
     },
     selectColumn(column) {
-      set({ column, inspecting: "column" });
+      function follow({ tool }: Workspace): Update {
+        if (tool === "dataset") {
+          return { column, tool: "column" };
+        }
+        return { column };
+      }
+      set(follow);
     },
     setFilters(filters) {
-      set({ filters, pick: null, savedChart: null });
+      function replace(state: Workspace): Update {
+        return { ...redrawn(state), filters };
+      }
+      set(replace);
     },
     setSort(sort) {
       set({ sort });
     },
-    show(panel) {
-      set({ panel });
+    openRibbon(ribbon) {
+      set({ ribbon, ribbonOpen: true });
     },
-    inspect(inspecting) {
-      set({ inspecting });
+    toggleRibbon() {
+      set(flipRibbon);
     },
-    showArea(area) {
-      set({ area });
+    toggleBottom() {
+      set(flipBottom);
+    },
+    showFile(fileOpen) {
+      set({ fileOpen });
+    },
+    chooseTool(tool) {
+      function choices(sheet: Sheet): Partial<Sheet> {
+        return using(sheet, tool);
+      }
+      function use(state: Workspace): Update {
+        if (state.kind === "plot" && !PLOT_TOOLS.includes(tool)) {
+          return goToData(state, choices);
+        }
+        return choices(state);
+      }
+      set(use);
+    },
+    choosePlot(kind) {
+      function plot(state: Workspace): Update {
+        const { chart } = state;
+        if (chart.kind === kind) {
+          return using(state, "chart");
+        }
+        const drawing = { ...using(state, "chart"), ...redrawn(state) };
+        return { ...drawing, chart: { ...chart, kind } };
+      }
+      set(plot);
     },
     chooseMethod(method) {
-      set({ method });
+      set({ method, bottomOpen: true });
     },
     chooseTest(changes) {
-      function merge({ test }: Workspace): Partial<Workspace> {
-        return { test: { ...test, ...changes } };
+      function merge({ test }: Workspace): Update {
+        return { test: { ...test, ...changes }, bottomOpen: true };
       }
       set(merge);
     },
     openPair(x, y) {
-      function plot({ chart }: Workspace): Partial<Workspace> {
-        const pair = { ...chart, kind: "scatter" as const, x, y };
-        return { chart: pair, area: "chart", pick: null, savedChart: null };
+      function plot(state: Workspace): Update {
+        const chart = { ...state.chart, kind: "scatter" as const, x, y };
+        const drawing = { ...using(state, "chart"), ...redrawn(state) };
+        return { ...drawing, chart, ribbon: "plot" };
       }
       set(plot);
     },
-    toggleFiltering() {
-      set(flip);
-    },
-    toggleCharting() {
-      set(flipChart);
-    },
-    toggleExporting() {
-      set(flipExport);
-    },
     choose(changes) {
-      function merge({ chart }: Workspace): Partial<Workspace> {
-        return { chart: { ...chart, ...changes }, pick: null, savedChart: null };
+      function merge(state: Workspace): Update {
+        const chart = { ...state.chart, ...changes };
+        return { ...redrawn(state), chart, bottomOpen: true };
       }
       set(merge);
     },
-    openChart({ chart_id, parameters }) {
-      const { chart, filters } = parameters;
-      set({ chart: toChoices(chart), filters, savedChart: chart_id, pick: null });
+    openChart({ chart_id, dataset_id, parameters }) {
+      function show(state: Workspace): Update {
+        const opened = savedPlotSheet(state, chart_id);
+        if (opened !== undefined) {
+          return goTo(state, opened);
+        }
+        const chart = toChoices(parameters.chart);
+        const { filters } = parameters;
+        const saved = { datasetId: dataset_id, savedChart: chart_id };
+        return addPlot(state, { ...saved, chart, filters });
+      }
+      set(show);
     },
-    nameChart(savedChart) {
-      set({ savedChart });
+    forgetChart(chartId) {
+      function forget(state: Workspace): Update {
+        return forgetPlot(state, chartId);
+      }
+      set(forget);
+    },
+    movePlotOut(spec) {
+      function move(state: Workspace): Update {
+        return moveOut(state, spec);
+      }
+      set(move);
+    },
+    movePlotDown(spec) {
+      function move(state: Workspace): Update {
+        return moveDown(state, spec);
+      }
+      set(move);
     },
     setPick(pick) {
-      function keep({ chart }: Workspace): Partial<Workspace> {
+      function keep({ chart }: Workspace): Update {
         if (pick === null) {
           return { pick };
         }
         return { pick, chart: pinned(chart, pick.drawn.spec) };
       }
       set(keep);
+    },
+    showRows() {
+      function show(state: Workspace): Update {
+        const { pick } = state;
+        if (pick === null) {
+          return {};
+        }
+        function chosen(): Partial<Sheet> {
+          return { pick: { ...pick, kept: true } as Pick };
+        }
+        return goToData(state, chosen);
+      }
+      set(show);
     },
     report(problem) {
       set({ problem });
@@ -184,3 +394,9 @@ function build(set: StoreApi<Workspace>["setState"]): Workspace {
 }
 
 export const useWorkspace = create<Workspace>()(build);
+
+export function isSameWork(before: Workspace, now: Workspace): boolean {
+  const { ribbon, ribbonOpen, bottomOpen, fileOpen, problem, notice } = now;
+  const layout = { ribbon, ribbonOpen, bottomOpen, fileOpen, problem, notice };
+  return !CLEANING.includes(now.tool) && shallow({ ...before, ...layout }, now);
+}

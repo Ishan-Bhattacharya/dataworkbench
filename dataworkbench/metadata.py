@@ -39,6 +39,7 @@ from dataworkbench.tables import (
     ColumnRow,
     DatasetRow,
     OperationRow,
+    OriginRow,
     VersionRow,
     WorkspaceRow,
 )
@@ -118,6 +119,7 @@ class SavedChart(Contract):
     """A named chart with the parameters it is drawn from."""
 
     chart_id: str
+    dataset_id: str
     name: str
     parameters: dict[str, JsonValue]
 
@@ -172,6 +174,16 @@ def move_current(session: Session, dataset_id: str, expected: int, new: int) -> 
     ).one_or_none()
     if moved is None:
         raise stale()
+
+
+def check_name(session: Session, name: str, own_id: str | None) -> None:
+    """Refuse a name that another dataset has."""
+    query = select(DatasetRow.id).where(DatasetRow.source_name == name)
+    if any(found != own_id for found in session.scalars(query)):
+        raise OperationFailedError(
+            ErrorCode.DATASET_NAME_TAKEN,
+            f"There is already data called {name}. Choose another name.",
+        )
 
 
 def version_rows(
@@ -262,6 +274,39 @@ class MetadataStore:
             session.add(dataset)
             session.flush()
             session.add_all(version_rows(request, version, None))
+
+    def require_free_name(self, name: str) -> None:
+        """Fail if a dataset already has this name."""
+        with Session(self._engine) as session:
+            check_name(session, name, None)
+
+    def add_copy(
+        self, request: OperationRequest, name: str, version: VersionRecord
+    ) -> None:
+        """Record a dataset made from the rows of another, and where it came from.
+
+        Writing first takes SQLite's write lock, so two copies saved at once
+        cannot both pass the check of the name.
+        """
+        source_id, source_version = scope_of(request)
+        with Session(self._engine) as session, session.begin():
+            source = session.get_one(DatasetRow, source_id)
+            copy = DatasetRow(
+                id=version.dataset_id,
+                workspace_id=self.workspace_id,
+                source_name=name,
+                source_sha256=source.source_sha256,
+                current_version=version.number,
+            )
+            origin = OriginRow(
+                dataset_id=version.dataset_id,
+                source_dataset_id=source_id,
+                source_version=source_version,
+            )
+            session.add(copy)
+            session.flush()
+            check_name(session, name, version.dataset_id)
+            session.add_all([origin, *version_rows(request, version, None)])
 
     def add_version(
         self, request: OperationRequest, content: Content, place: Callable[[int], None]
@@ -387,17 +432,14 @@ class MetadataStore:
             ) from error
         return chart_id
 
-    def charts(self, dataset_id: str) -> list[SavedChart]:
-        """List the saved charts of a dataset, oldest first."""
-        query = (
-            select(ChartRow)
-            .where(ChartRow.dataset_id == dataset_id)
-            .order_by(ChartRow.created_at, ChartRow.id)
-        )
+    def charts(self) -> list[SavedChart]:
+        """List the saved charts of every dataset, oldest first."""
+        query = select(ChartRow).order_by(ChartRow.created_at, ChartRow.id)
         with Session(self._engine) as session:
             return [
                 SavedChart(
                     chart_id=row.id,
+                    dataset_id=row.dataset_id,
                     name=row.name,
                     parameters=PARAMETERS.validate_json(row.parameters_json),
                 )

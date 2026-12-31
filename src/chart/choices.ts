@@ -136,7 +136,7 @@ export function replacements(choices: ChartChoices, spec: ChartSpec): string[] {
   const notes: string[] = [];
   function compare(wanted: string | null, used: string | undefined): void {
     if (wanted !== null && used !== undefined && wanted !== used) {
-      notes.push(`${wanted} no longer fits this chart. Showing ${used} instead.`);
+      notes.push(`${wanted} no longer fits this plot. Showing ${used} instead.`);
     }
   }
   compare(choices.x, spec.x);

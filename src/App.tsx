@@ -6,10 +6,15 @@ import { describeError } from "./engine/client";
 import type { DatasetSummary } from "./engine/contracts";
 import { useDatasets } from "./engine/queries";
 import { JobStrip } from "./jobs/JobStrip";
+import { BottomPanel } from "./workspace/BottomPanel";
 import { DatasetView } from "./workspace/DatasetView";
+import { Inspector } from "./workspace/Inspector";
+import { PlotSheet } from "./workspace/PlotSheet";
+import { Ribbon } from "./workspace/Ribbon";
+import { SheetTabs } from "./workspace/SheetTabs";
 import { Sidebar } from "./workspace/Sidebar";
 import { useWorkspace } from "./workspace/store";
-import { Toolbar } from "./workspace/Toolbar";
+import { TabRow } from "./workspace/TabRow";
 
 function Notice({ title, detail }: { title: string; detail: string }): ReactElement {
   return (
@@ -80,7 +85,7 @@ function Banners(): ReactElement {
 }
 
 function Workspace({ datasets }: { datasets: DatasetSummary[] }): ReactElement {
-  const { datasetId } = useWorkspace();
+  const { kind, sheet, datasetId, ribbonOpen, bottomOpen } = useWorkspace();
   function isOpen(dataset: DatasetSummary): boolean {
     return dataset.dataset_id === datasetId;
   }
@@ -88,24 +93,63 @@ function Workspace({ datasets }: { datasets: DatasetSummary[] }): ReactElement {
   let main = (
     <Notice
       title="Open a dataset"
-      detail="Choose one on the left, or import a CSV, TSV or Parquet file. Your files stay on this computer."
+      detail="Import a file from the File menu, or choose data on the left. Your files stay on this computer."
     />
   );
+  let right: ReactElement | null = null;
+  let bottom: ReactElement | null = null;
   if (dataset !== undefined) {
-    main = <DatasetView key={dataset.dataset_id} dataset={dataset} />;
+    main = <DatasetView key={sheet} dataset={dataset} />;
+    right = (
+      <>
+        <Separator className="w-px bg-line" />
+        <Panel id="right" defaultSize="22" minSize="15">
+          <aside aria-label="Inspector" className="h-full bg-panel">
+            <Inspector key={sheet} dataset={dataset} />
+          </aside>
+        </Panel>
+      </>
+    );
+  }
+  if (dataset !== undefined && kind === "plot") {
+    main = <PlotSheet key={sheet} dataset={dataset} />;
+  }
+  if (dataset !== undefined && kind === "data" && bottomOpen) {
+    bottom = (
+      <>
+        <Separator className="h-px bg-line" />
+        <Panel id="bottom" defaultSize="35" minSize="15">
+          <BottomPanel key={sheet} dataset={dataset} />
+        </Panel>
+      </>
+    );
+  }
+  let ribbon: ReactElement | null = null;
+  if (ribbonOpen) {
+    ribbon = <Ribbon dataset={dataset} />;
   }
   return (
     <div className="flex h-full flex-col">
-      <Toolbar dataset={dataset} />
+      <TabRow dataset={dataset} />
+      {ribbon}
       <Banners />
-      <Group orientation="horizontal" className="min-h-0 flex-1">
-        <Panel defaultSize="18" minSize="12">
-          <Sidebar datasets={datasets} />
+      <Group orientation="vertical" className="min-h-0 flex-1">
+        <Panel id="top" minSize="25">
+          <Group orientation="horizontal" className="h-full">
+            <Panel id="left" defaultSize="16" minSize="10">
+              <Sidebar datasets={datasets} />
+            </Panel>
+            <Separator className="w-px bg-line" />
+            <Panel id="middle" minSize="35">
+              <div className="flex h-full flex-col">
+                <SheetTabs datasets={datasets} />
+                <main className="min-h-0 flex-1">{main}</main>
+              </div>
+            </Panel>
+            {right}
+          </Group>
         </Panel>
-        <Separator className="w-px bg-line" />
-        <Panel minSize="50">
-          <main className="h-full">{main}</main>
-        </Panel>
+        {bottom}
       </Group>
       <JobStrip />
     </div>

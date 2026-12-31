@@ -71,6 +71,14 @@
     @apply border-accent text-ink;
   }
 
+  .menu-group {
+    @apply border-line p-1 not-last:border-b;
+  }
+
+  .menu-item {
+    @apply relative block w-full rounded-sm py-1 pr-3 pl-7 text-left outline-none focus:bg-accent/40 disabled:opacity-40;
+  }
+
   .field {
     @apply w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-ink;
   }

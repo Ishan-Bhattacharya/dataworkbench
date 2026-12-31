@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 from pydantic import JsonValue
 
-from dataworkbench.contracts import ErrorCode, OperationResult, RequestSource
+from dataworkbench.contracts import ErrorCode, OperationResult
+from dataworkbench.metadata import SavedChart
 from dataworkbench.operations.saved_charts import SavedCharts
 from tests.engine import Engine, error_code, open_engine
 
@@ -29,10 +30,15 @@ def submit(
     return engine.interconnect.submit(request)
 
 
+def listed(engine: Engine) -> list[SavedChart]:
+    """List the saved charts of every dataset."""
+    result = engine.interconnect.submit(engine.request("chart.list", {}))
+    return SavedCharts.model_validate(result.data).charts
+
+
 def names(engine: Engine, dataset: str) -> list[str]:
-    """List the names of the saved charts."""
-    found = SavedCharts.model_validate(submit(engine, dataset, "list").data)
-    return [chart.name for chart in found.charts]
+    """List the names of the charts saved for a dataset."""
+    return [chart.name for chart in listed(engine) if chart.dataset_id == dataset]
 
 
 def test_a_chart_is_kept_with_its_filters(
@@ -44,8 +50,7 @@ def test_a_chart_is_kept_with_its_filters(
     assert saved.output_version is None
     engine.close()
     reopened = open_engine(tmp_path / "workspace")
-    found = SavedCharts.model_validate(submit(reopened, table, "list").data)
-    [chart] = found.charts
+    [chart] = listed(reopened)
     assert chart.name == "Cities"
     assert chart.parameters == {
         "chart": BAR,
@@ -104,6 +109,4 @@ def test_only_working_charts_are_saved(
 def test_only_the_user_saves(engine: Engine, table: str) -> None:
     """The AI may draw charts but not keep them."""
     request = engine.request("chart.save", {"name": "A", "chart": BAR}, table, 1)
-    asked = request.model_copy(update={"source": RequestSource.AI})
-    result = engine.interconnect.submit(asked)
-    assert error_code(result) is ErrorCode.APPROVAL_REQUIRED
+    assert engine.refusal_for_ai(request) is ErrorCode.APPROVAL_REQUIRED

@@ -79,6 +79,17 @@ def check_format(suffix: str, schema: pl.Schema) -> None:
         raise refuse(message)
 
 
+def chosen_rows(
+    context: ExecutionContext, filters: Sequence[Filter], sort: Sequence[SortKey]
+) -> Selection:
+    """Check that filters and sorting fit the dataset, and select its rows."""
+    version = context.require_target()
+    _ = version.select([item.column for item in (*filters, *sort)])
+    path = context.storage.version_path(version.dataset_id, version.number)
+    _ = in_display_order(pl.scan_parquet(path), filters, sort)
+    return Selection(path, filters, sort)
+
+
 def write_rows(selection: Selection, suffix: str, target: Path, report: Report) -> int:
     """Write the rows and count them. Runs in a worker."""
     report("Writing the file", None)
@@ -98,25 +109,15 @@ def write_rows(selection: Selection, suffix: str, target: Path, report: Report) 
 
 def export_rows(context: ExecutionContext, parameters: ExportParameters) -> Outcome:
     """Write the chosen rows in a worker, then put the file in place."""
-    version = context.require_target()
-    _ = version.select([
-        item.column for item in (*parameters.filters, *parameters.sort)
-    ])
-    selection = Selection(
-        context.storage.version_path(version.dataset_id, version.number),
-        parameters.filters,
-        parameters.sort,
-    )
+    selection = chosen_rows(context, parameters.filters, parameters.sort)
     suffix = parameters.path.suffix.lower()
-    source = pl.scan_parquet(selection.path)
-    check_format(suffix, source.collect_schema())
-    _ = in_display_order(source, selection.filters, selection.sort)
+    check_format(suffix, pl.scan_parquet(selection.path).collect_schema())
     with written(context.storage, parameters) as part:
         work = partial(write_rows, selection, suffix, part)
         title = f"Export {parameters.path.name}"
         count = context.jobs.run(context.request, title, work)
     data = ExportData(row_count=count)
-    return Outcome(data.model_dump(mode="json"), version.dataset_id)
+    return Outcome(data.model_dump(mode="json"), context.require_target().dataset_id)
 
 
 def export_image(context: ExecutionContext, parameters: ImageParameters) -> Outcome:

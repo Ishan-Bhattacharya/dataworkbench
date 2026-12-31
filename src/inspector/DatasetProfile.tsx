@@ -74,7 +74,7 @@ export function DatasetProfile({ view }: { view: View }): ReactElement {
     );
   }
   return (
-    <div className="h-full space-y-4 overflow-y-auto p-4">
+    <div className="space-y-4">
       <StatisticList rows={overview(data)} />
       <table className="w-full">
         <thead className="heading">

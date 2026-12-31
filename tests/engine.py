@@ -58,6 +58,11 @@ class Engine:
             parameters=dict(parameters),
         )
 
+    def refusal_for_ai(self, request: OperationRequest) -> ErrorCode:
+        """Submit a request as the AI, which must fail."""
+        asked = request.model_copy(update={"source": RequestSource.AI})
+        return error_code(self.interconnect.submit(asked))
+
     def load(self, path: Path) -> OperationResult:
         """Submit an import."""
         return self.interconnect.submit(

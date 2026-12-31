@@ -164,7 +164,7 @@ test("a saved or selected chart keeps its columns", restoresChoices);
 function explainsReplacements(): void {
   const choices = { ...DEFAULT_CHOICES, x: "old", color: "gone" };
   expect(replacements(choices, { kind: "bar", x: "region" })).toEqual([
-    "old no longer fits this chart. Showing region instead.",
+    "old no longer fits this plot. Showing region instead.",
     "gone can no longer be used for colour.",
   ]);
   const same = { kind: "bar", x: "old", color: "gone" } as const;

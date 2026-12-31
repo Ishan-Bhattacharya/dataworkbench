@@ -122,27 +122,21 @@ function Heatmap({ shown }: { shown: Noted<CorrelationData> }): ReactElement {
   );
 }
 
-export function CorrelationPanel({ view }: { view: View }): ReactElement {
+export function CorrelationSettings(): ReactElement {
   const { method, chooseMethod } = useWorkspace();
-  const { data, error, refetch } = useCorrelation(view.target, method, view.filters);
   function choose(next: string): void {
     chooseMethod(next as Method);
   }
-  let content = <Unfinished error={error} retry={refetch} />;
-  if (data !== undefined) {
-    content = <Heatmap shown={data} />;
-  }
   return (
-    <section aria-label="Correlation" className="flex h-full bg-panel">
-      <div className="w-52 shrink-0 border-r border-line p-3">
-        <SelectField
-          label="Method"
-          value={method}
-          onChange={choose}
-          choices={CHOICES}
-        />
-      </div>
-      <div className="min-w-0 flex-1 p-3">{content}</div>
-    </section>
+    <SelectField label="Method" value={method} onChange={choose} choices={CHOICES} />
   );
+}
+
+export function CorrelationResult({ view }: { view: View }): ReactElement {
+  const { method } = useWorkspace();
+  const { data, error, refetch } = useCorrelation(view.target, method, view.filters);
+  if (data === undefined) {
+    return <Unfinished error={error} retry={refetch} />;
+  }
+  return <Heatmap shown={data} />;
 }

@@ -11,6 +11,7 @@ from dataworkbench.operations.list_datasets import LIST_DATASETS
 from dataworkbench.operations.profile_column import PROFILE_COLUMN
 from dataworkbench.operations.read_page import READ_PAGE
 from dataworkbench.operations.run_test import RUN_TEST
+from dataworkbench.operations.save_as import SAVE_AS
 from dataworkbench.operations.saved_charts import (
     DELETE_CHART,
     LIST_CHARTS,
@@ -36,6 +37,7 @@ def build_registry() -> OperationRegistry:
         SAVE_CHART,
         LIST_CHARTS,
         DELETE_CHART,
+        SAVE_AS,
         EXPORT_ROWS,
         EXPORT_IMAGE,
         FILL_BLANKS,

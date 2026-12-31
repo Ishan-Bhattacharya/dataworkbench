@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useState, type FormEvent, type ReactElement } from "react";
+import type { FormEvent, ReactElement } from "react";
 
 import type { ColumnInfo, Filter, Operator } from "../engine/contracts";
 import { named, SelectField, TextField, type Choice } from "../fields";
@@ -111,10 +111,8 @@ export function FilterForm({
 }: {
   columns: ColumnInfo[];
 }): ReactElement | null {
-  const { column: selected, filters, setFilters } = useWorkspace();
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [operator, setOperator] = useState<Operator>("eq");
-  const [value, setValue] = useState("");
+  const { column: selected, filters, draft, setFilters, setDraft } = useWorkspace();
+  const { chosen, operator = "eq", value = "" } = draft;
   const name = chosen ?? selected;
   function isNamed(item: ColumnInfo): boolean {
     return item.name === name;
@@ -125,8 +123,8 @@ export function FilterForm({
   }
   const kind = kindOf(column.dtype);
   const allowed = OPERATORS[kind];
-  let current = operator;
-  if (!allowed.includes(operator)) {
+  let current = operator as Operator;
+  if (!allowed.includes(current)) {
     current = allowed[0] ?? "is_null";
   }
   let typed = value;
@@ -138,8 +136,14 @@ export function FilterForm({
   function toName(item: ColumnInfo): Choice {
     return named(item.name);
   }
+  function setChosen(next: string): void {
+    setDraft({ ...draft, chosen: next });
+  }
   function chooseOperator(next: string): void {
-    setOperator(next as Operator);
+    setDraft({ ...draft, operator: next });
+  }
+  function setValue(next: string): void {
+    setDraft({ ...draft, value: next });
   }
   function add(event: FormEvent): void {
     event.preventDefault();
@@ -154,11 +158,7 @@ export function FilterForm({
   }
   const incomplete = needsValue && typed === "";
   return (
-    <form
-      aria-label="Add a filter"
-      className="flex items-end gap-2 border-b border-line px-3 py-2 *:max-w-52"
-      onSubmit={add}
-    >
+    <form aria-label="Add a filter" className="space-y-3" onSubmit={add}>
       <SelectField
         label="Column"
         value={column.name}

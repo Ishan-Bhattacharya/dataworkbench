@@ -125,7 +125,7 @@ export function TestForm({
     extra = <GroupFields labels={labels} />;
   }
   return (
-    <div className="w-76 shrink-0 space-y-3 overflow-y-auto border-r border-line p-3">
+    <div className="space-y-3">
       <SelectField
         label="Question"
         value={test.kind}

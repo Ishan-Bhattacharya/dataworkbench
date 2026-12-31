@@ -1,10 +1,8 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
 import type { ReactElement } from "react";
 
 import type { Bin, ValueCount } from "../engine/contracts";
 import { useProfile, type View } from "../engine/queries";
 import { plural, statistic, typeName } from "../format";
-import { useWorkspace } from "../workspace/store";
 import { Notes, Unfinished } from "../Outcome";
 import { statisticsOf } from "./statistics";
 import { StatisticList } from "./StatisticList";
@@ -65,40 +63,6 @@ function TopValues({ values }: { values: ValueCount[] }): ReactElement | null {
   );
 }
 
-function SortButton({
-  column,
-  descending,
-}: {
-  column: string;
-  descending: boolean;
-}): ReactElement {
-  const { sort, setSort } = useWorkspace();
-  const active = sort[0]?.column === column && sort[0].descending === descending;
-  function toggle(): void {
-    if (active) {
-      setSort([]);
-      return;
-    }
-    setSort([{ column, descending }]);
-  }
-  let icon = <ArrowUp size={14} />;
-  let label = "Ascending";
-  if (descending) {
-    icon = <ArrowDown size={14} />;
-    label = "Descending";
-  }
-  let style = "button flex-1 justify-center";
-  if (active) {
-    style += " button-primary";
-  }
-  return (
-    <button type="button" className={style} aria-pressed={active} onClick={toggle}>
-      {icon}
-      {label}
-    </button>
-  );
-}
-
 export function ColumnProfile({
   view,
   column,
@@ -120,10 +84,6 @@ export function ColumnProfile({
         </h2>
         <p className="text-muted">{typeName(profile.column.dtype)}</p>
       </header>
-      <div className="flex gap-2" role="group" aria-label="Sort">
-        <SortButton column={column} descending={false} />
-        <SortButton column={column} descending />
-      </div>
       <StatisticList rows={statisticsOf(profile)} />
       <Notes notes={notes} />
       <Histogram bins={bins} />

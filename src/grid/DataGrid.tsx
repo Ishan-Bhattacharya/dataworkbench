@@ -21,6 +21,7 @@ import {
   type View,
 } from "../engine/queries";
 import { plural } from "../format";
+import { sheetOf } from "../workspace/sheets";
 import { useWorkspace } from "../workspace/store";
 import { blocksFor, toCell, toColumns } from "./cells";
 import { nextScroll, ROW_HEIGHT } from "./scroll";
@@ -59,7 +60,7 @@ function pickedColumn(selection: GridSelection): number | undefined {
 }
 
 export function DataGrid({ view }: { view: View }): ReactElement {
-  const { selectColumn, pick } = useWorkspace();
+  const { selectColumn, pick, sheet, grid } = useWorkspace();
   let current = pick;
   if (pick?.drawn.target.version !== view.target.version) {
     current = null;
@@ -70,7 +71,9 @@ export function DataGrid({ view }: { view: View }): ReactElement {
   const sought = useRef<number | null>(null);
   const first = useFirstPage(view);
   const [blocks, setBlocks] = useState([0]);
-  const [widths, setWidths] = useState(new Map<string, number>());
+  const [widths, setWidths] = useState(grid.widths);
+  const place = useRef(grid);
+  const unrestored = useRef(true);
   const [selection, setSelection] = useState(NOTHING);
   const timer = useRef<number>(undefined);
 
@@ -89,8 +92,14 @@ export function DataGrid({ view }: { view: View }): ReactElement {
   function cancelTimer(): void {
     window.clearTimeout(timer.current);
   }
+  function leave(): void {
+    const now = useWorkspace.getState();
+    cancelTimer();
+    const shown = sheetOf(now, sheet ?? "")?.pick ?? null;
+    now.change(sheet ?? "", { grid: { ...place.current, pick: shown } });
+  }
   function cleanUp(): () => void {
-    return cancelTimer;
+    return leave;
   }
   useEffect(cleanUp, []);
 
@@ -135,9 +144,17 @@ export function DataGrid({ view }: { view: View }): ReactElement {
     sought.current = row;
     seek();
   }
+  function restore(scroller: Element): void {
+    if (unrestored.current && sought.current === null) {
+      scroller.scrollTop = grid.top;
+      scroller.scrollLeft = grid.left;
+    }
+    unrestored.current = false;
+  }
+  const seen = grid.pick === pick;
   let selected: ReactElement | null = null;
   if (chosen !== null) {
-    selected = <SelectedRows selection={chosen} show={show} />;
+    selected = <SelectedRows selection={chosen} show={show} seen={seen} />;
   }
   function scrolled(range: Rectangle): void {
     function load(): void {
@@ -145,13 +162,20 @@ export function DataGrid({ view }: { view: View }): ReactElement {
     }
     const { y, height } = range;
     const scroller = frame.current?.querySelector(".dvn-scroller");
-    visible.current = { y, height, scrollTop: scroller?.scrollTop ?? 0 };
+    if (scroller) {
+      restore(scroller);
+      const { scrollTop, scrollLeft } = scroller;
+      visible.current = { y, height, scrollTop };
+      place.current = { ...place.current, top: scrollTop, left: scrollLeft };
+    }
     seek();
     cancelTimer();
     timer.current = window.setTimeout(load, SETTLE_MS);
   }
   function resized(column: GridColumn, size: number): void {
-    setWidths(new Map(widths).set(column.id ?? column.title, size));
+    const next = new Map(widths).set(column.id ?? column.title, size);
+    setWidths(next);
+    place.current = { ...place.current, widths: next };
   }
   function select(next: GridSelection): void {
     setSelection(next);

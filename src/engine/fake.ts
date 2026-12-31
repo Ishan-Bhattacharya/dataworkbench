@@ -146,12 +146,14 @@ export class FakeEngine {
   picked: string | null = "/data/orders.csv";
   saveAs: string | null = "/out/orders.csv";
   saved: SavedChart[] = [];
+  readonly copies: string[] = [];
   version = 1;
   chart = CHART;
   correlation = CORRELATION;
   finding = FINDING;
   readonly notes = new Map<OperationId, string[]>();
   imported = true;
+  readonly asked: unknown[] = [];
   readonly held = new Set<OperationId>();
   private readonly working = new Map<string, { job: JobInfo; finish: Finish }>();
 
@@ -215,9 +217,11 @@ export class FakeEngine {
 
   private receive(command: string, payload: unknown): unknown {
     if (command === "plugin:dialog|open") {
+      this.asked.push(payload);
       return this.picked;
     }
     if (command === "plugin:dialog|save") {
+      this.asked.push(payload);
       return this.saveAs;
     }
     const { call } = payload as { call: SentCall };
@@ -243,6 +247,9 @@ export class FakeEngine {
   }
 
   private follow(call: SentCall): object {
+    function isKept({ chart_id }: SavedChart): boolean {
+      return chart_id !== call.parameters["chart_id"];
+    }
     if (call.operationId === "dataset.chart") {
       return { warnings: ["Left out 2 of 8 rows."] };
     }
@@ -260,10 +267,16 @@ export class FakeEngine {
     }
     if (call.operationId === "chart.save") {
       const { name, ...parameters } = call.parameters;
-      this.saved.push({ chart_id: "c1", name, parameters } as SavedChart);
+      const chart_id = `c${(this.saved.length + 1).toString()}`;
+      const { datasetId: dataset_id } = call;
+      this.saved.push({ chart_id, dataset_id, name, parameters } as SavedChart);
+    }
+    if (call.operationId === "dataset.save_as") {
+      this.copies.push(String(call.parameters["name"]));
+      return { dataset_id: `d${(this.copies.length + 1).toString()}` };
     }
     if (call.operationId === "chart.delete") {
-      this.saved = [];
+      this.saved = this.saved.filter(isKept);
     }
     return {};
   }
@@ -273,7 +286,14 @@ export class FakeEngine {
     const simple: Partial<Record<OperationId, object>> = {
       "dataset.export": { row_count: 1234 },
       "chart.list": { charts: [...this.saved] },
-      "chart.save": { chart_id: "c1" },
+      "chart.save": { chart_id: this.saved.at(-1)?.chart_id },
+      "dataset.save_as": { row_count: 1 },
+      "dataset.chart_rows": {
+        matching_rows: 8,
+        selected_rows: 2,
+        hidden_rows: 1,
+        mask: "Aw==",
+      },
       "dataset.summarise": SUMMARY,
       "dataset.run_test": {
         question: call.parameters["question"],
@@ -315,6 +335,16 @@ export class FakeEngine {
     if (!this.imported) {
       return [];
     }
+    function toCopy(name: string, index: number): object {
+      return {
+        dataset_id: `d${(index + 2).toString()}`,
+        name,
+        current_version: 1,
+        row_count: 1,
+        can_undo: false,
+        can_redo: false,
+      };
+    }
     return [
       {
         dataset_id: "d1",
@@ -324,6 +354,7 @@ export class FakeEngine {
         can_undo: this.version > 1,
         can_redo: this.version === 1,
       },
+      ...this.copies.map(toCopy),
     ];
   }
 }

@@ -55,6 +55,28 @@ def test_an_import_records_its_source_and_operation(
     assert rows == [expected]
 
 
+def test_a_workspace_from_before_copies_opens_unchanged(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """Updating the app keeps the data and lets it be copied."""
+    source = tmp_path / "a.csv"
+    _ = source.write_text("a\n1\n")
+    dataset_id = engine.load_id(source)
+    before = engine.metadata.datasets()
+    engine.close()
+    database = create_engine(f"sqlite:///{engine.storage.metadata_path}")
+    with database.begin() as connection:
+        _ = connection.execute(text("DROP TABLE dataset_origin"))
+        _ = connection.execute(text("UPDATE alembic_version SET version_num = '0003'"))
+    database.dispose()
+    reopened = open_engine(engine.root)
+    assert reopened.metadata.datasets() == before
+    assert reopened.page(dataset_id).rows == [[1]]
+    request = reopened.request("dataset.save_as", {"name": "b"}, dataset_id, 1)
+    assert reopened.interconnect.submit(request).error is None
+    reopened.close()
+
+
 def test_foreign_keys_are_enforced(
     engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:

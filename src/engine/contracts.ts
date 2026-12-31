@@ -223,11 +223,13 @@ export interface Mark {
 export interface ChartRowsData {
   matching_rows: number;
   selected_rows: number;
+  hidden_rows: number;
   mask: string;
 }
 
 export interface SavedChart {
   chart_id: string;
+  dataset_id: string;
   name: string;
   parameters: { chart: ChartSpec; filters: Filter[] };
 }
@@ -267,6 +269,7 @@ export interface Results {
   "dataset.run_test": TestData;
   "dataset.chart": ChartData;
   "dataset.chart_rows": ChartRowsData;
+  "dataset.save_as": { row_count: number };
   "dataset.export": { row_count: number };
   "chart.save": { chart_id: string };
   "chart.list": { charts: SavedChart[] };

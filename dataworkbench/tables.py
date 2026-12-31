@@ -25,7 +25,7 @@ class WorkspaceRow(Base):
 
 
 class DatasetRow(Base):
-    """One imported dataset."""
+    """One dataset, imported or saved from another."""
 
     __tablename__ = "dataset"
 
@@ -35,6 +35,16 @@ class DatasetRow(Base):
     source_sha256: Mapped[str]
     current_version: Mapped[int] = mapped_column(server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(), default=now)
+
+
+class OriginRow(Base):
+    """The dataset version that a saved copy was made from."""
+
+    __tablename__ = "dataset_origin"
+
+    dataset_id: Mapped[str] = mapped_column(ForeignKey("dataset.id"), primary_key=True)
+    source_dataset_id: Mapped[str] = mapped_column(ForeignKey("dataset.id"))
+    source_version: Mapped[int]
 
 
 class VersionRow(Base):

@@ -30,6 +30,10 @@ PACKAGED = "DATAWORKBENCH_ENGINE"
 SYSTEM_VARIABLES = ("HOME", "USERPROFILE", "SYSTEMROOT", "TEMP", "TMP")
 HEADERS = {"Authorization": "Bearer example"}
 FILL: dict[str, JsonValue] = {"column": "value", "method": "value", "value": 9}
+COPY: dict[str, JsonValue] = {
+    "name": "Only a",
+    "filters": [{"operator": "eq", "column": "group", "value": "a"}],
+}
 ROWS = 40
 QUESTIONS: list[dict[str, JsonValue]] = [
     {"kind": "one_average", "column": "value", "value": 3},
@@ -201,10 +205,14 @@ def test_a_dataset_survives_cleaning_and_a_restart(tmp_path: Path) -> None:
         for replace in (False, True):
             export: dict[str, JsonValue] = {"path": str(target), "replace": replace}
             _ = engine.send(engine.request("dataset.export", export, dataset, 1))
+        copy = engine.send(engine.request("dataset.save_as", COPY, dataset, 1))
+        assert copy.dataset_id is not None
         engine.stop()
     assert len(target.read_text().splitlines()) == ROWS + 1
     with running(folder) as engine:
         assert engine.rows(dataset, 1) == original
+        copied = engine.rows(copy.dataset_id, 1)
+        assert copied == [row for row in original if row[0] == "a"]
         engine.stop()
 
 

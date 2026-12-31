@@ -20,7 +20,7 @@ from dataworkbench.operations.chart import (
 )
 from dataworkbench.registry import ExecutionContext, OperationDefinition, Outcome
 from dataworkbench.storage import ROW_ID
-from dataworkbench.view import SortKey, visible_row_ids
+from dataworkbench.view import Filter, SortKey, visible_row_ids
 
 MAX_MARKS = 5000
 BYTE = 8
@@ -36,17 +36,22 @@ class Mark(Contract):
 
 
 class ChartRowsParameters(ChartParameters):
-    """The chart as it was drawn, the chosen marks and the order of the grid."""
+    """The chart as it was drawn, the chosen marks, and what the grid shows.
+
+    Without `grid_filters` the grid has the filters of the chart.
+    """
 
     marks: list[Mark] = Field(min_length=1, max_length=MAX_MARKS)
     sort: list[SortKey] = Field(default_factory=list[SortKey])
+    grid_filters: list[Filter] | None = None
 
 
 class ChartRowsData(Contract):
-    """One bit for each matching row in display order, lowest bit first."""
+    """One bit for each row of the grid in display order, lowest bit first."""
 
     matching_rows: int
     selected_rows: int
+    hidden_rows: int
     mask: str
 
 
@@ -86,13 +91,20 @@ def rows_behind(chart: Calculated, marks: list[Mark]) -> pl.Series:
 def chart_rows(context: ExecutionContext, parameters: ChartRowsParameters) -> Outcome:
     """Mark the rows of the grid that belong to the chosen marks."""
     version = context.require_target()
-    _ = version.select([key.column for key in parameters.sort])
+    filters = parameters.grid_filters
+    if filters is None:
+        filters = parameters.filters
+    _ = version.select([item.column for item in (*filters, *parameters.sort)])
     found = rows_behind(calculate(context, parameters), parameters.marks)
     path = context.storage.version_path(version.dataset_id, version.number)
-    shown = visible_row_ids(pl.scan_parquet(path), parameters.filters, parameters.sort)
+    shown = visible_row_ids(pl.scan_parquet(path), filters, parameters.sort)
     flags = shown.is_in(found.implode())
+    selected = int(flags.sum())
     data = ChartRowsData(
-        matching_rows=len(shown), selected_rows=len(found), mask=packed(flags)
+        matching_rows=len(shown),
+        selected_rows=selected,
+        hidden_rows=len(found) - selected,
+        mask=packed(flags),
     )
     return Outcome(data.model_dump(mode="json"), version.dataset_id)
 

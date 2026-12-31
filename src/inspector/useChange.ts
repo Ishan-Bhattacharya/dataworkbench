@@ -24,7 +24,6 @@ function ignore(): void {
 }
 
 export function useChange(operationId: CleaningId, target: Target): ChangeControls {
-  const { show } = useWorkspace();
   const refresh = useRefreshDatasets();
   const open = useRef<Previewed | null>(null);
   const attempt = useRef(0);
@@ -65,10 +64,11 @@ export function useChange(operationId: CleaningId, target: Target): ChangeContro
       return;
     }
     const { parameters, previewId } = open.current;
+    const { sheet, tool, finish } = useWorkspace.getState();
     open.current = null;
     await run(operationId, parameters, { target, mode: "commit", previewId });
     await refresh();
-    show("profile");
+    finish(sheet ?? "", tool, "column");
   }
   function forget({ parameters, previewId }: Previewed): void {
     const options = { target, mode: "discard", previewId } as const;

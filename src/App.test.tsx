@@ -13,10 +13,17 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import type { Point } from "./chart/marks";
 import { FakeEngine } from "./engine/fake";
-import { createQueryClient } from "./engine/queries";
+import {
+  createQueryClient,
+  useFirstPage,
+  useSelection,
+  type View,
+} from "./engine/queries";
 import { EMPTY, useWorkspace } from "./workspace/store";
 
-function GridStub(): string {
+function GridStub({ view }: { view: View }): string {
+  useFirstPage(view);
+  useSelection(view, useWorkspace().pick);
   return "grid";
 }
 
@@ -84,15 +91,90 @@ function type(label: string, value: string): void {
 
 async function openOrders(): Promise<void> {
   show();
-  await press(/orders\.csv/);
+  await press(/^orders\.csv/);
   await screen.findByText("grid");
+}
+
+async function savePlot(name: string): Promise<void> {
+  await press("Save plot");
+  await screen.findByLabelText("Save as");
+  type("Save as", name);
+  await press("Save");
+  await screen.findByRole("button", { name: `Actions for ${name.trim()}` });
+}
+
+async function chooseFor(item: string, action: string): Promise<void> {
+  await press(`Actions for ${item}`);
+  await choose(action);
+}
+
+function sheetNames(): (string | null)[] {
+  function textOf({ textContent }: HTMLElement): string | null {
+    return textContent;
+  }
+  const row = screen.queryByRole("tablist", { name: "Sheets" });
+  if (row === null) {
+    return [];
+  }
+  return within(row).getAllByRole("tab").map(textOf);
+}
+
+async function movePlotOut(): Promise<void> {
+  await openPlot();
+  await screen.findByRole("img", { name: "Number of rows by region" });
+  await press("Move to own sheet");
+  await screen.findByRole("tab", { name: "Bar: region", selected: true });
+}
+
+function arrangeRows(): Pick<View, "filters" | "sort"> {
+  const filters = [{ column: "price", operator: "ge" as const, value: "200" }];
+  const sort = [{ column: "price", descending: true }];
+  useWorkspace.getState().setFilters(filters);
+  useWorkspace.getState().setSort(sort);
+  return { filters, sort };
+}
+
+async function pressTab(name: string): Promise<void> {
+  fireEvent.click(await screen.findByRole("tab", { name }));
+}
+
+async function clean(tool: string): Promise<void> {
+  await pressTab("Transform");
+  await press(tool);
+}
+
+async function holdChange(): Promise<void> {
+  await clean("Fill blanks");
+  await press("Preview");
+  await screen.findByRole("button", { name: "Apply change" });
+  engine.held.add("clean.fill_blanks");
+  await press("Apply change");
+}
+
+async function openPlot(): Promise<void> {
+  await openOrders();
+  await pressTab("Plot");
+  await press("Bar");
+}
+
+async function choose(name: string): Promise<void> {
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+}
+
+async function chooseFile(name: string): Promise<void> {
+  await press("File");
+  await choose(name);
+}
+
+async function pressImport(): Promise<void> {
+  await chooseFile("Import CSV…");
 }
 
 async function importsAndOpens(): Promise<void> {
   engine.imported = false;
   show();
   await screen.findByText("Open a dataset");
-  await press("Import");
+  await pressImport();
   await screen.findByText("grid");
   expect(engine.sent("dataset.import")[0]?.parameters).toEqual({
     path: "/data/orders.csv",
@@ -103,16 +185,49 @@ test("an imported file opens by itself", importsAndOpens);
 async function cancelsPicker(): Promise<void> {
   engine.picked = null;
   show();
-  await press("Import");
-  await screen.findByRole("button", { name: "Import" });
+  await pressImport();
+  function asked(): void {
+    expect(engine.asked).toHaveLength(1);
+  }
+  await waitFor(asked);
   expect(engine.sent("dataset.import")).toEqual([]);
 }
 test("closing the file picker does nothing", cancelsPicker);
 
+function fileMenu(): HTMLElement | null {
+  return screen.queryByRole("menu", { name: "File" });
+}
+
+async function closesFileMenu(): Promise<void> {
+  show();
+  await press("File");
+  fireEvent.keyDown(screen.getByRole("menu", { name: "File" }), { key: "Escape" });
+  expect(fileMenu()).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "File" }));
+  await press("File");
+  fireEvent.click(screen.getByTestId("outside"));
+  expect(fileMenu()).toBeNull();
+}
+test("the File menu closes with Escape or a click outside", closesFileMenu);
+
+async function importsOneFormat(): Promise<void> {
+  engine.picked = null;
+  show();
+  await chooseFile("Import TSV…");
+  expect(fileMenu()).toBeNull();
+  function asked(): void {
+    expect(engine.asked[0]).toMatchObject({
+      options: { filters: [{ extensions: ["tsv", "TSV"] }] },
+    });
+  }
+  await waitFor(asked);
+}
+test("each import option asks for its own format", importsOneFormat);
+
 async function reportsFailedImport(): Promise<void> {
   engine.failures.set("dataset.import", "The file is malformed.");
   show();
-  await press("Import");
+  await pressImport();
   expect((await screen.findByRole("alert")).textContent).toBe("The file is malformed.");
   await press("Dismiss");
   expect(screen.queryByRole("alert")).toBeNull();
@@ -142,6 +257,7 @@ test("the inspector profiles the selected column", profilesColumn);
 async function sortsAndClears(): Promise<void> {
   await openOrders();
   useWorkspace.getState().selectColumn("price");
+  await press("Sort");
   await press("Descending");
   const descending = [{ column: "price", descending: true }];
   expect(useWorkspace.getState().sort).toEqual(descending);
@@ -157,6 +273,7 @@ async function filtersEverything(): Promise<void> {
   type("Condition", "ge");
   type("Value", "200");
   await press("Add filter");
+  await press("Column");
   const filters = [{ column: "price", operator: "ge", value: "200" }];
   function followed(): void {
     expect(engine.sent("dataset.read_page").at(-1)?.parameters["filters"]).toEqual(
@@ -176,7 +293,7 @@ test("rows and profile follow the filters", filtersEverything);
 async function warnsAboutFilteredRows(): Promise<void> {
   const warning = /not only the filtered rows/;
   await openOrders();
-  await press("Fill blanks");
+  await clean("Fill blanks");
   await screen.findByRole("button", { name: "Preview" });
   expect(screen.queryByText(warning)).toBeNull();
   useWorkspace.getState().setFilters([{ column: "price", operator: "is_null" }]);
@@ -186,7 +303,7 @@ test("a change made while filtering says it covers every row", warnsAboutFiltere
 
 async function changesAfterPreview(): Promise<void> {
   await openOrders();
-  await press("Fill blanks");
+  await clean("Fill blanks");
   type("Fill with", "median");
   await press("Preview");
   await screen.findByText("1 cell will change.");
@@ -211,7 +328,7 @@ test("a change is applied exactly as previewed and can be undone", changesAfterP
 
 async function discardsStalePreview(): Promise<void> {
   await openOrders();
-  await press("Remove duplicates");
+  await clean("Remove duplicates");
   await press("Preview");
   await screen.findByRole("button", { name: "Apply change" });
   type("Keep", "last");
@@ -230,7 +347,7 @@ test("editing or leaving a previewed change discards it", discardsStalePreview);
 async function explainsRefusedChange(): Promise<void> {
   engine.failures.set("clean.change_type", "2 cells cannot become integer.");
   await openOrders();
-  await press("Change type");
+  await clean("Change type");
   type("New type", "integer");
   await press("Preview");
   await screen.findByText("2 cells cannot become integer.");
@@ -239,8 +356,7 @@ async function explainsRefusedChange(): Promise<void> {
 test("a refused change cannot be applied", explainsRefusedChange);
 
 async function plotsAndRedraws(): Promise<void> {
-  await openOrders();
-  await press("Plot");
+  await openPlot();
   await screen.findByRole("img", { name: "Number of rows by region" });
   screen.getByText("Left out 2 of 8 rows.");
   type("Show", "sum");
@@ -260,19 +376,16 @@ async function plotsAndRedraws(): Promise<void> {
     expect(last?.parameters).toEqual({ chart, filters });
   }
   await waitFor(redrawn);
-  await press("Plot");
-  expect(screen.queryByRole("region", { name: "Chart" })).toBeNull();
 }
 test("a chart redraws when choices or filters change", plotsAndRedraws);
 
 async function explainsMissingChart(): Promise<void> {
   engine.failures.set("dataset.chart", "The values are too far apart.");
-  await openOrders();
-  await press("Plot");
+  await openPlot();
   await screen.findByText("The values are too far apart.");
   engine.failures.clear();
   engine.chart = { ...engine.chart, series: [] };
-  type("Chart type", "histogram");
+  await press("Histogram");
   await screen.findByText("There are no values to draw.");
 }
 test("a chart that cannot be drawn says why", explainsMissingChart);
@@ -281,7 +394,7 @@ async function cancelsImport(): Promise<void> {
   engine.imported = false;
   engine.held.add("dataset.import");
   show();
-  await press("Import");
+  await pressImport();
   const strip = await screen.findByRole("region", { name: "Background work" });
   within(strip).getByText("Copying the file 42%");
   within(strip).getByText("1:05");
@@ -298,9 +411,9 @@ test("an import shows its progress and can be cancelled", cancelsImport);
 async function leavesUserInPlace(): Promise<void> {
   engine.held.add("dataset.import");
   show();
-  await press("Import");
+  await pressImport();
   await screen.findByRole("region", { name: "Background work" });
-  await press(/orders\.csv/);
+  await press(/^orders\.csv/);
   await press("Filter");
   const before = useWorkspace.getState();
   engine.finishAll();
@@ -308,14 +421,15 @@ async function leavesUserInPlace(): Promise<void> {
     expect(screen.queryByRole("region", { name: "Background work" })).toBeNull();
   }
   await waitFor(gone);
-  expect(useWorkspace.getState()).toBe(before);
+  const notice = "orders.csv is ready. Open it from the left bar.";
+  expect(useWorkspace.getState()).toEqual({ ...before, notice });
 }
 test("a finished import does not interrupt other work", leavesUserInPlace);
 
 async function replacesRunningPreview(): Promise<void> {
   engine.held.add("clean.remove_duplicates");
   await openOrders();
-  await press("Remove duplicates");
+  await clean("Remove duplicates");
   await press("Preview");
   await screen.findByRole("region", { name: "Background work" });
   type("Keep", "last");
@@ -337,7 +451,7 @@ test("editing a form cancels only the preview it replaces", replacesRunningPrevi
 async function cancelsPreviewOnLeave(): Promise<void> {
   engine.held.add("clean.remove_duplicates");
   await openOrders();
-  await press("Remove duplicates");
+  await clean("Remove duplicates");
   await press("Preview");
   await press("Cancel");
   function cancelled(): void {
@@ -350,12 +464,8 @@ test("leaving a form cancels its running preview", cancelsPreviewOnLeave);
 
 async function exportsShownRows(): Promise<void> {
   await openOrders();
-  const filters = [{ column: "price", operator: "ge" as const, value: "200" }];
-  const sort = [{ column: "price", descending: true }];
-  useWorkspace.getState().setFilters(filters);
-  useWorkspace.getState().setSort(sort);
-  await press("Export");
-  await press("Export file");
+  const { filters, sort } = arrangeRows();
+  await chooseFile("Export data as CSV…");
   await screen.findByText("Exported 1,234 rows to /out/orders.csv");
   const path = "/out/orders.csv";
   expect(engine.sent("dataset.export")[0]?.parameters).toEqual({
@@ -365,9 +475,12 @@ async function exportsShownRows(): Promise<void> {
     sort,
   });
   engine.saveAs = "/out/mine";
-  type("Rows", "all");
-  type("Format", "parquet");
-  await press("Export file");
+  await press("File");
+  const only = screen.getByRole("menuitemcheckbox", { name: "Only filtered rows" });
+  expect(only.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(only);
+  expect(only.getAttribute("aria-checked")).toBe("false");
+  await choose("Export data as Parquet…");
   function followed(): void {
     expect(engine.sent("dataset.export")[1]?.parameters).toEqual({
       path: "/out/mine.parquet",
@@ -381,12 +494,73 @@ async function exportsShownRows(): Promise<void> {
 }
 test("an export follows the grid and never replaces a file unasked", exportsShownRows);
 
+function menuItem(name: string): HTMLButtonElement {
+  return screen.getByRole<HTMLButtonElement>("menuitem", { name });
+}
+
+async function plotCanBeExported(): Promise<void> {
+  function ready(): void {
+    expect(menuItem("Export plot as PNG…").disabled).toBe(false);
+  }
+  await waitFor(ready);
+}
+
+async function offersOnlyImports(): Promise<void> {
+  engine.imported = false;
+  show();
+  await press("File");
+  expect(menuItem("Import CSV…").disabled).toBe(false);
+  expect(menuItem("Export data as CSV…").disabled).toBe(true);
+  expect(menuItem("Export plot as SVG…").disabled).toBe(true);
+}
+test("without data the File menu offers only imports", offersOnlyImports);
+
+async function exportsPicture(): Promise<void> {
+  engine.saveAs = null;
+  await openOrders();
+  await screen.findByRole("img");
+  await press("File");
+  await plotCanBeExported();
+  await choose("Export plot as SVG…");
+  function asked(): void {
+    expect(engine.asked[0]).toMatchObject({
+      options: { filters: [{ extensions: ["svg"] }] },
+    });
+  }
+  await waitFor(asked);
+}
+test("the File menu exports the plot as an image", exportsPicture);
+
+async function explainsMissingPlot(): Promise<void> {
+  await openOrders();
+  await press("Hide bottom panel");
+  await press("File");
+  expect(menuItem("Export plot as PNG…").disabled).toBe(true);
+  expect(menuItem("Export data as CSV…").disabled).toBe(false);
+  expect(screen.queryByText("Only filtered rows")).toBeNull();
+}
+test("a plot can only be exported while it is shown", explainsMissingPlot);
+
+async function refusesStaleExport(): Promise<void> {
+  await openOrders();
+  await screen.findByRole("img");
+  engine.held.add("dataset.chart");
+  useWorkspace.getState().setFilters([{ column: "price", operator: "is_null" }]);
+  await press("File");
+  expect(menuItem("Export plot as PNG…").disabled).toBe(true);
+  engine.finishAll();
+  await plotCanBeExported();
+}
+test("a plot that is being recalculated cannot be exported", refusesStaleExport);
+
 async function cancelsSaving(): Promise<void> {
   engine.saveAs = null;
   await openOrders();
-  await press("Export");
-  await press("Export file");
-  await screen.findByRole("button", { name: "Export file" });
+  await chooseFile("Export data as CSV…");
+  function asked(): void {
+    expect(engine.asked).toHaveLength(1);
+  }
+  await waitFor(asked);
   expect(engine.sent("dataset.export")).toEqual([]);
 }
 test("closing the save dialog exports nothing", cancelsSaving);
@@ -395,37 +569,43 @@ async function keepsCharts(): Promise<void> {
   const filters = [{ column: "price", operator: "ge" as const, value: "200" }];
   await openOrders();
   useWorkspace.getState().setFilters(filters);
-  await press("Plot");
+  await pressTab("Plot");
+  await press("Bar");
   await screen.findByRole("img");
   type("Show", "sum");
   await screen.findByRole("img", { name: "Sum of price by region" });
-  type("Save as", " Income ");
-  await press("Save chart");
-  await screen.findByRole("option", { name: "Income" });
+  await savePlot(" Income ");
+  function saved(): void {
+    expect(useWorkspace.getState().savedChart).toBe("c1");
+  }
+  await waitFor(saved);
+  await press("Bar");
+  saved();
   const chart = { kind: "bar", x: "region", y: "price", measure: "sum" };
   expect(engine.sent("chart.save")[0]?.parameters).toEqual({
     name: "Income",
     chart,
     filters,
   });
-  await screen.findByRole("button", { name: "Delete saved chart" });
-  type("Show", "count");
-  expect(screen.queryByRole("button", { name: "Delete saved chart" })).toBeNull();
   useWorkspace.getState().setFilters([]);
-  type("Saved charts", "c1");
-  await screen.findByRole("img", { name: "Sum of price by region" });
+  await press(/^Income/);
+  await screen.findByRole("tab", { name: "Income", selected: true });
   expect(useWorkspace.getState().filters).toEqual(filters);
-  await press("Delete saved chart");
+  await screen.findByRole("img", { name: "Sum of price by region" });
+  await pressTab("orders.csv");
+  expect(useWorkspace.getState().filters).toEqual([]);
+  await chooseFor("Income", "Delete");
   function gone(): void {
-    expect(screen.queryByLabelText("Saved charts")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Income/ })).toBeNull();
   }
   await waitFor(gone);
+  expect(engine.sent("chart.delete")[0]?.parameters).toEqual({ chart_id: "c1" });
+  await screen.findByRole("tab", { name: "Bar: region" });
 }
-test("a chart can be saved, opened with its filters and deleted", keepsCharts);
+test("a saved plot opens on its own sheet and leaves the data alone", keepsCharts);
 
 async function selectsMarks(): Promise<void> {
-  await openOrders();
-  await press("Plot");
+  await openPlot();
   await press("East bar");
   const { pick, chart } = useWorkspace.getState();
   expect(pick?.marks).toEqual([{ series: 0, point: 1, x: "East" }]);
@@ -433,14 +613,10 @@ async function selectsMarks(): Promise<void> {
   useWorkspace.getState().selectColumn("price");
   await screen.findByRole("img", { name: "Number of rows by region" });
   expect(useWorkspace.getState().pick).toBe(pick);
-  type("Chart type", "histogram");
+  await press("Histogram");
   expect(useWorkspace.getState().pick).toBeNull();
 }
 test("chosen marks last until the chart changes", selectsMarks);
-
-async function pressTab(name: string): Promise<void> {
-  fireEvent.click(await screen.findByRole("tab", { name }));
-}
 
 async function explainsMissingStatistic(): Promise<void> {
   const note = "Skewness and kurtosis are not available: every value is the same.";
@@ -455,7 +631,7 @@ async function summarisesDataset(): Promise<void> {
   const filters = [{ column: "price", operator: "is_not_null" as const }];
   await openOrders();
   useWorkspace.getState().setFilters(filters);
-  await pressTab("Dataset");
+  await press("Dataset");
   const inspector = await screen.findByRole("complementary", { name: "Inspector" });
   const inside = within(inspector);
   await inside.findByText("Duplicate rows");
@@ -474,7 +650,7 @@ test("the dataset tab summarises every column", summarisesDataset);
 async function recalculatesSummary(): Promise<void> {
   engine.held.add("dataset.summarise");
   await openOrders();
-  await pressTab("Dataset");
+  await press("Dataset");
   await press("Cancel Job dataset.summarise");
   await screen.findByText("The work was cancelled.");
   expect(screen.queryByRole("alert")).toBeNull();
@@ -486,8 +662,7 @@ test("a cancelled summary can be calculated again", recalculatesSummary);
 
 async function openCorrelation(): Promise<void> {
   await openOrders();
-  await press("Plot");
-  await pressTab("Correlation");
+  await press("Correlation");
 }
 
 async function opensPair(): Promise<void> {
@@ -501,6 +676,8 @@ async function opensPair(): Promise<void> {
     filters: [],
   });
   await press("price and qty: 0.82, 7 rows");
+  const tab = screen.getByRole("tab", { name: "Plot" });
+  expect(tab.getAttribute("aria-selected")).toBe("true");
   await screen.findByRole("img", { name: "qty against price" });
   expect(engine.sent("dataset.chart").at(-1)?.parameters).toEqual({
     chart: { kind: "scatter", x: "price", y: "qty" },
@@ -529,7 +706,7 @@ async function keepsCorrelationWhileCleaning(): Promise<void> {
   engine.held.add("dataset.correlate");
   engine.held.add("clean.remove_duplicates");
   await openCorrelation();
-  await press("Remove duplicates");
+  await clean("Remove duplicates");
   await press("Preview");
   await screen.findByRole("button", { name: "Cancel Job clean.remove_duplicates" });
   await press("Cancel");
@@ -548,25 +725,34 @@ async function explainsMissingPairs(): Promise<void> {
 }
 test("a table without two number columns says so", explainsMissingPairs);
 
-async function stopsAbandonedWork(): Promise<void> {
+async function holdCorrelation(): Promise<void> {
   engine.held.add("dataset.correlate");
   await openCorrelation();
   await screen.findByRole("region", { name: "Background work" });
-  await pressTab("Chart");
+}
+
+async function correlationStops(): Promise<void> {
   function stopped(): void {
     expect(engine.sent("job.cancel")).toHaveLength(1);
   }
   await waitFor(stopped);
   engine.held.clear();
-  await pressTab("Correlation");
+}
+
+async function stopsAbandonedWork(): Promise<void> {
+  await holdCorrelation();
+  await pressTab("Plot");
+  await press("Bar");
+  await correlationStops();
+  await pressTab("Data");
+  await press("Correlation");
   await screen.findByRole("button", { name: "price and qty: 0.82, 7 rows" });
 }
 test("leaving the correlation stops its work", stopsAbandonedWork);
 
 async function openTests(): Promise<void> {
   await openOrders();
-  await press("Plot");
-  await pressTab("Tests");
+  await press("Tests");
 }
 
 const GROUP_QUESTION = {
@@ -682,3 +868,616 @@ async function listsPairs(): Promise<void> {
   within(table).getByText("0.03");
 }
 test("many groups are also compared two by two", listsPairs);
+
+async function showsPlotAtFirst(): Promise<void> {
+  await openOrders();
+  const bottom = await screen.findByRole("region", { name: "Bottom panel" });
+  await within(bottom).findByRole("img", { name: "Number of rows by region" });
+  screen.getByText("Select a column to see its profile.");
+}
+test("a plot is shown at the bottom by default", showsPlotAtFirst);
+
+async function keepsResultWhileCleaning(): Promise<void> {
+  await openCorrelation();
+  await screen.findByRole("table", { name: "Correlation" });
+  await clean("Fill blanks");
+  await screen.findByRole("button", { name: "Preview" });
+  screen.getByRole("table", { name: "Correlation" });
+}
+test("a result stays while another tool is used", keepsResultWhileCleaning);
+
+async function keepsToolOnSelection(): Promise<void> {
+  await openOrders();
+  await clean("Fill blanks");
+  useWorkspace.getState().selectColumn("price");
+  expect(useWorkspace.getState().tool).toBe("fill");
+}
+test("selecting a column does not close the tool in use", keepsToolOnSelection);
+
+async function keepsFormAcrossTabs(): Promise<void> {
+  await openOrders();
+  await clean("Fill blanks");
+  await screen.findByLabelText("Value");
+  type("Value", "7");
+  await pressTab("Plot");
+  await screen.findByRole("button", { name: "Histogram" });
+  expect(screen.queryByRole("button", { name: "Fill blanks" })).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>("Value").value).toBe("7");
+  screen.getByRole("button", { name: "Undo" });
+}
+test("looking at another tab keeps a half-filled form", keepsFormAcrossTabs);
+
+async function explainsEmptyRibbon(): Promise<void> {
+  engine.imported = false;
+  show();
+  await screen.findByText("Open data to use these tools.");
+}
+test("the ribbon says that it needs data", explainsEmptyRibbon);
+
+const LAYOUT: Record<string, Record<string, string[]>> = {
+  Data: {
+    View: ["Filter", "Sort"],
+    Describe: ["Column", "Dataset"],
+    Compare: ["Correlation", "Tests"],
+    Keep: ["Save as data"],
+  },
+  Plot: {
+    Type: ["Bar", "Line", "Scatter", "Histogram"],
+    Keep: ["Save plot"],
+    Place: ["Move to own sheet"],
+  },
+  Transform: { Clean: ["Fill blanks", "Remove duplicates", "Change type"] },
+};
+
+function buttonsOf(group: HTMLElement): (string | null)[] {
+  function textOf({ textContent }: HTMLElement): string | null {
+    return textContent;
+  }
+  return within(group).getAllByRole("button").map(textOf);
+}
+
+async function groupsTools(): Promise<void> {
+  await openOrders();
+  for (const [tab, groups] of Object.entries(LAYOUT)) {
+    await pressTab(tab);
+    const ribbon = within(screen.getByRole("tabpanel", { name: tab }));
+    const found: Record<string, (string | null)[]> = {};
+    for (const group of ribbon.getAllByRole("group")) {
+      found[group.getAttribute("aria-label") ?? ""] = buttonsOf(group);
+    }
+    expect(found).toEqual(groups);
+  }
+}
+test("every tool is in its place", groupsTools);
+
+async function hidesBottom(): Promise<void> {
+  await openOrders();
+  await screen.findByRole("img", { name: "Number of rows by region" });
+  const grid = screen.getByText("grid");
+  await press("Hide bottom panel");
+  expect(screen.queryByRole("region", { name: "Bottom panel" })).toBeNull();
+  expect(screen.getByText("grid")).toBe(grid);
+  await press("Show bottom panel");
+  await screen.findByRole("img", { name: "Number of rows by region" });
+  await press("Hide bottom panel");
+  await press("Correlation");
+  await screen.findByRole("table", { name: "Correlation" });
+}
+test("the bottom panel hides, returns and opens for a new result", hidesBottom);
+
+async function hidesRibbon(): Promise<void> {
+  await openOrders();
+  const grid = screen.getByText("grid");
+  await press("Hide ribbon");
+  expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
+  screen.getByRole("button", { name: "Undo" });
+  screen.getByRole("button", { name: "Redo" });
+  expect(screen.getByText("grid")).toBe(grid);
+  await pressTab("Data");
+  await screen.findByRole("button", { name: "Filter" });
+}
+test("the ribbon hides, and choosing a tab brings it back", hidesRibbon);
+
+async function stopsHiddenWork(): Promise<void> {
+  await holdCorrelation();
+  await press("Hide bottom panel");
+  await correlationStops();
+  await press("Show bottom panel");
+  await screen.findByRole("table", { name: "Correlation" });
+  expect(engine.sent("dataset.correlate")).toHaveLength(2);
+}
+test("hiding the bottom panel stops its work until it returns", stopsHiddenWork);
+
+async function keepsLayoutBetweenDatasets(): Promise<void> {
+  await openOrders();
+  await clean("Fill blanks");
+  await press("Hide bottom panel");
+  await press("Hide ribbon");
+  useWorkspace.getState().open("d2");
+  const { tool, ribbon, ribbonOpen, bottomOpen } = useWorkspace.getState();
+  expect({ tool, ribbon, ribbonOpen, bottomOpen }).toEqual({
+    tool: "column",
+    ribbon: "transform",
+    ribbonOpen: false,
+    bottomOpen: false,
+  });
+}
+test("another dataset keeps the layout of the window", keepsLayoutBetweenDatasets);
+
+async function reopensForNewResults(): Promise<void> {
+  await openOrders();
+  const { getState, setState } = useWorkspace;
+  function changePlot(): void {
+    getState().choose({ x: "price" });
+  }
+  function changeMethod(): void {
+    getState().chooseMethod("spearman");
+  }
+  function changeTest(): void {
+    getState().chooseTest({ value: "3" });
+  }
+  for (const change of [changePlot, changeMethod, changeTest]) {
+    setState({ bottomOpen: false });
+    change();
+    expect(getState().bottomOpen, change.name).toBe(true);
+  }
+}
+test("a hidden bottom panel returns for every new result", reopensForNewResults);
+
+async function opensImportAfterLookingAround(): Promise<void> {
+  engine.imported = false;
+  engine.held.add("dataset.import");
+  show();
+  await pressImport();
+  await screen.findByRole("region", { name: "Background work" });
+  await pressTab("Plot");
+  await press("Hide ribbon");
+  engine.finishAll();
+  await screen.findByText("grid");
+}
+test(
+  "looking at a tab does not stop an import from opening",
+  opensImportAfterLookingAround,
+);
+
+async function keepsFormAfterRefusedFilter(): Promise<void> {
+  await openOrders();
+  await clean("Fill blanks");
+  await screen.findByLabelText("Value");
+  type("Value", "7");
+  engine.failures.set("dataset.read_page", "The filter does not fit the column.");
+  useWorkspace
+    .getState()
+    .setFilters([{ column: "price", operator: "eq", value: "abc" }]);
+  function recalculated(): void {
+    const { filters } = engine.sent("dataset.chart").at(-1)?.parameters ?? {};
+    expect(filters).toHaveLength(1);
+  }
+  await waitFor(recalculated);
+  expect(screen.getByLabelText<HTMLInputElement>("Value").value).toBe("7");
+}
+test("a refused filter keeps the form in use", keepsFormAfterRefusedFilter);
+
+async function sortsSelectedColumn(): Promise<void> {
+  await openOrders();
+  await press("Sort");
+  await screen.findByLabelText("Column");
+  type("Column", "price");
+  useWorkspace.getState().selectColumn("region");
+  await press("Ascending");
+  expect(useWorkspace.getState().sort).toMatchObject([{ column: "region" }]);
+}
+test("sorting follows the column selected last", sortsSelectedColumn);
+
+async function remembersEachSheet(): Promise<void> {
+  engine.copies.push("Copy");
+  await openOrders();
+  const { getState } = useWorkspace;
+  const filters = [{ column: "price", operator: "is_null" as const }];
+  getState().setFilters(filters);
+  getState().setSort([{ column: "price", descending: true }]);
+  getState().selectColumn("price");
+  await press("Correlation");
+  await press("Hide bottom panel");
+  await press(/^Copy/);
+  expect(getState()).toMatchObject({ filters: [], sort: [], column: null });
+  expect(sheetNames()).toEqual(["orders.csv", "Copy"]);
+  await pressTab("orders.csv");
+  expect(getState()).toMatchObject({
+    filters,
+    sort: [{ column: "price" }],
+    column: "price",
+    result: "correlation",
+    bottomOpen: false,
+  });
+  await press(/^Copy/);
+  expect(sheetNames()).toEqual(["orders.csv", "Copy"]);
+}
+test("each data sheet remembers its own work", remembersEachSheet);
+
+async function closesSheets(): Promise<void> {
+  engine.copies.push("Copy");
+  await movePlotOut();
+  await press(/^Copy/);
+  expect(sheetNames()).toEqual(["orders.csv", "Bar: region", "Copy"]);
+  await press("Close Bar: region");
+  expect(sheetNames()).toEqual(["orders.csv", "Copy"]);
+  await screen.findByRole("tab", { name: "Copy", selected: true });
+  await press("Close Copy");
+  await screen.findByRole("tab", { name: "orders.csv", selected: true });
+  await press("Close orders.csv");
+  await screen.findByText("Open a dataset");
+  expect(sheetNames()).toEqual([]);
+  await press(/^orders\.csv/);
+  await screen.findByText("grid");
+}
+test("closing a sheet shows its neighbour and keeps the data", closesSheets);
+
+async function movesPlot(): Promise<void> {
+  await movePlotOut();
+  expect(screen.queryByText("grid")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Bottom panel" })).toBeNull();
+  await screen.findByRole("img", { name: "Number of rows by region" });
+  const filters = [{ column: "price", operator: "is_null" as const }];
+  useWorkspace.getState().setFilters(filters);
+  await pressTab("orders.csv");
+  expect(useWorkspace.getState()).toMatchObject({ filters: [], bottomOpen: false });
+  await pressTab("Bar: region");
+  expect(useWorkspace.getState().filters).toEqual(filters);
+  await press("Move to bottom panel");
+  await screen.findByText("The plot now uses the filters of its data.");
+  await screen.findByText("grid");
+  await screen.findByRole("region", { name: "Bottom panel" });
+  expect(sheetNames()).toEqual(["orders.csv"]);
+  expect(useWorkspace.getState()).toMatchObject({ filters: [], datasetId: "d1" });
+}
+test("a plot moves to its own sheet and back", movesPlot);
+
+async function movesPlotWithoutItsData(): Promise<void> {
+  engine.copies.push("Copy");
+  await movePlotOut();
+  await press("Close orders.csv");
+  await press(/^Copy/);
+  await pressTab("Bar: region");
+  await press("Move to bottom panel");
+  expect(sheetNames()).toEqual(["Copy", "orders.csv"]);
+  await pressTab("Copy");
+  expect(useWorkspace.getState()).toMatchObject({ datasetId: "d2", kind: "data" });
+}
+test("a plot whose data is closed opens it again", movesPlotWithoutItsData);
+
+async function showsRowsOfPlot(): Promise<void> {
+  await movePlotOut();
+  const own = [{ column: "qty", operator: "is_not_null" as const }];
+  useWorkspace.getState().setFilters(own);
+  await pressTab("orders.csv");
+  const shown = [{ column: "price", operator: "ge" as const, value: "200" }];
+  useWorkspace.getState().setFilters(shown);
+  await pressTab("Bar: region");
+  function redrawn(): void {
+    expect(screen.queryByRole("img")?.closest("[aria-busy=true]")).toBeNull();
+    expect(engine.sent("dataset.chart").at(-1)?.parameters).toMatchObject({
+      filters: own,
+    });
+  }
+  await screen.findByRole("img");
+  await waitFor(redrawn);
+  await press("East bar");
+  await screen.findByText("1 mark chosen");
+  await press("Show rows");
+  await screen.findByText("grid");
+  function asked(): void {
+    expect(engine.sent("dataset.chart_rows").at(-1)?.parameters).toEqual({
+      chart: { kind: "bar", x: "region", measure: "count" },
+      filters: own,
+      marks: [{ series: 0, point: 1, x: "East" }],
+      grid_filters: shown,
+      sort: [],
+    });
+  }
+  await waitFor(asked);
+  useWorkspace.getState().setFilters([]);
+  expect(useWorkspace.getState().pick?.marks).toHaveLength(1);
+}
+test("the rows behind a plot sheet are shown in the data", showsRowsOfPlot);
+
+async function returnsToDataForItsTools(): Promise<void> {
+  await movePlotOut();
+  await press("Bar");
+  expect(sheetNames()).toEqual(["orders.csv", "Bar: region"]);
+  expect(useWorkspace.getState().kind).toBe("plot");
+  await clean("Fill blanks");
+  await screen.findByText("grid");
+  expect(useWorkspace.getState()).toMatchObject({ kind: "data", tool: "fill" });
+}
+test("a tool that needs the data opens its sheet", returnsToDataForItsTools);
+
+async function exportsPlotSheet(): Promise<void> {
+  await openPlot();
+  await savePlot("Income");
+  await chooseFor("Income", "Export");
+  await screen.findByRole("menu", { name: "File" });
+  await plotCanBeExported();
+  await screen.findByRole("tab", { name: "Income", selected: true });
+}
+test("a saved plot is exported from the left bar", exportsPlotSheet);
+
+async function savesPlotToItsSheet(): Promise<void> {
+  await movePlotOut();
+  engine.held.add("chart.save");
+  await press("Save plot");
+  await screen.findByLabelText("Save as");
+  await press("Save");
+  await pressTab("orders.csv");
+  engine.finishAll();
+  await screen.findByRole("tab", { name: "Number of rows by region" });
+  expect(useWorkspace.getState().savedChart).toBeNull();
+}
+test("a plot saved while leaving its sheet names that sheet", savesPlotToItsSheet);
+
+async function keepsToolOfOtherSheet(): Promise<void> {
+  engine.copies.push("Copy");
+  await openOrders();
+  await holdChange();
+  await press(/^Copy/);
+  await press("Remove duplicates");
+  engine.finishAll();
+  function applied(): void {
+    expect(useWorkspace.getState().parked["data d1"]?.tool).toBe("column");
+  }
+  await waitFor(applied);
+  expect(useWorkspace.getState().tool).toBe("duplicates");
+}
+test("a change applied meanwhile leaves the open sheet alone", keepsToolOfOtherSheet);
+
+async function savesCopy(): Promise<void> {
+  engine.copies.push("orders copy");
+  await openOrders();
+  const { filters, sort } = arrangeRows();
+  await chooseFor("orders.csv", "Save a copy");
+  const name = await screen.findByLabelText<HTMLInputElement>("Name");
+  expect(name.placeholder).toBe("orders copy 2");
+  await press("Save");
+  await screen.findByText("Saved 1 row as orders copy 2");
+  await screen.findByRole("tab", { name: "orders copy 2", selected: true });
+  expect(engine.sent("dataset.save_as")[0]?.parameters).toEqual({
+    name: "orders copy 2",
+    filters,
+    sort,
+  });
+  await pressTab("orders.csv");
+  type("Rows", "all");
+  type("Name", " All ");
+  engine.failures.set("dataset.save_as", "There is already data called All.");
+  await press("Save");
+  await screen.findByText("There is already data called All.");
+  const [, second] = engine.sent("dataset.save_as");
+  expect(second?.parameters).toEqual({ name: "All", filters: [], sort });
+  expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe(" All ");
+}
+test("the rows shown are saved as data of their own", savesCopy);
+
+async function cancelsCopy(): Promise<void> {
+  await openOrders();
+  engine.held.add("dataset.save_as");
+  await press("Save as data");
+  await press("Save");
+  await press("Cancel Job dataset.save_as");
+  await screen.findByRole("button", { name: "Save" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(sheetNames()).toEqual(["orders.csv"]);
+}
+test("saving a copy can be cancelled", cancelsCopy);
+
+async function usesMenuFromKeyboard(): Promise<void> {
+  await openOrders();
+  const opener = screen.getByRole("button", { name: "Actions for orders.csv" });
+  fireEvent.click(opener);
+  const menu = await screen.findByRole("menu");
+  function focused(): string | null | undefined {
+    return document.activeElement?.textContent;
+  }
+  expect(focused()).toBe("Open");
+  fireEvent.keyDown(menu, { key: "ArrowUp" });
+  expect(focused()).toBe("Transform");
+  fireEvent.keyDown(menu, { key: "ArrowDown" });
+  expect(focused()).toBe("Open");
+  fireEvent.keyDown(menu, { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(opener);
+  fireEvent.contextMenu(opener);
+  const transform = await screen.findByRole("menuitem", { name: "Transform" });
+  fireEvent.click(transform);
+  await screen.findByRole("tab", { name: "Transform", selected: true });
+}
+test("the menu of an item works with keys and by right-click", usesMenuFromKeyboard);
+
+async function keepsMovedColumn(): Promise<void> {
+  await movePlotOut();
+  await press("Histogram");
+  const title = "Distribution of price";
+  await screen.findByRole("img", { name: title });
+  await pressTab("orders.csv");
+  useWorkspace.getState().selectColumn("qty");
+  await pressTab("Histogram: price");
+  await screen.findByRole("img", { name: title });
+  await press("Move to bottom panel");
+  await screen.findByText("grid");
+  await screen.findByRole("img", { name: title });
+  expect(useWorkspace.getState().chart).toMatchObject({
+    kind: "histogram",
+    x: "price",
+  });
+}
+test("a plot keeps its column when it moves down", keepsMovedColumn);
+
+async function keepsPreviewDuringImport(): Promise<void> {
+  await openOrders();
+  await clean("Fill blanks");
+  engine.held.add("dataset.import");
+  await pressImport();
+  await screen.findByRole("region", { name: "Background work" });
+  engine.copies.push("Copy");
+  await press("Preview");
+  await screen.findByRole("button", { name: "Apply change" });
+  engine.finishAll();
+  await screen.findByText(/is ready\. Open it from the left bar\./);
+  screen.getByRole("button", { name: "Apply change" });
+  expect(engine.sent("clean.fill_blanks").map(modeOf)).toEqual(["preview"]);
+}
+test("a finished import keeps an open preview", keepsPreviewDuringImport);
+
+async function keepsUnfinishedForms(): Promise<void> {
+  engine.copies.push("Copy");
+  await openOrders();
+  await press("Filter");
+  type("Column", "price");
+  type("Condition", "ge");
+  type("Value", "20");
+  await press(/^Copy/);
+  await press("Filter");
+  expect(screen.getByLabelText<HTMLInputElement>("Value").value).toBe("");
+  await press("Save as data");
+  type("Name", "Second");
+  await pressTab("orders.csv");
+  expect(screen.getByLabelText<HTMLSelectElement>("Column").value).toBe("price");
+  expect(screen.getByLabelText<HTMLSelectElement>("Condition").value).toBe("ge");
+  expect(screen.getByLabelText<HTMLInputElement>("Value").value).toBe("20");
+  await clean("Fill blanks");
+  type("Value", "7");
+  await pressTab("Copy");
+  expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Second");
+  await pressTab("orders.csv");
+  expect(screen.getByLabelText<HTMLInputElement>("Value").value).toBe("7");
+  await press("Cancel");
+  await press("Fill blanks");
+  expect(screen.getByLabelText<HTMLInputElement>("Value").value).toBe("");
+}
+test("a half-filled form waits on its sheet", keepsUnfinishedForms);
+
+async function suggestsFreePlotName(): Promise<void> {
+  await openPlot();
+  const title = "Number of rows by region";
+  await press("Save plot");
+  await screen.findByLabelText("Save as");
+  await press("Save");
+  await chooseFor(title, "Save a copy");
+  const name = await screen.findByLabelText<HTMLInputElement>("Save as");
+  expect(name.placeholder).toBe(`${title} 2`);
+  await press("Save");
+  await screen.findByRole("button", { name: `Actions for ${title} 2` });
+}
+test("a copy of a plot is offered a name that is free", suggestsFreePlotName);
+
+async function reportsUnlistedPlots(): Promise<void> {
+  engine.failures.set("chart.list", "The list cannot be read.");
+  show();
+  const plots = await screen.findByRole("region", { name: "Plots" });
+  await within(plots).findByText("The list cannot be read.");
+  engine.failures.clear();
+  await press("Try again");
+  function listed(): void {
+    expect(within(plots).queryByRole("alert")).toBeNull();
+  }
+  await waitFor(listed);
+}
+test(
+  "saved plots that cannot be listed are not reported as none",
+  reportsUnlistedPlots,
+);
+
+async function opensCopyAfterDismissal(): Promise<void> {
+  await openOrders();
+  useWorkspace.getState().announce("Something else finished.");
+  engine.held.add("dataset.save_as");
+  await press("Save as data");
+  await press("Save");
+  await press("Dismiss");
+  engine.finishAll();
+  await screen.findByRole("tab", { name: "orders copy", selected: true });
+}
+test("dismissing a message does not stop a copy from opening", opensCopyAfterDismissal);
+
+async function keepsToolOpenedWhileApplying(): Promise<void> {
+  await openOrders();
+  await holdChange();
+  await press("Remove duplicates");
+  type("Keep", "last");
+  engine.finishAll();
+  function canUndo(): void {
+    const undo = screen.getByRole<HTMLButtonElement>("button", { name: "Undo" });
+    expect(undo.disabled).toBe(false);
+  }
+  await waitFor(canUndo);
+  expect(useWorkspace.getState().tool).toBe("duplicates");
+}
+test(
+  "a tool opened while a change is applied stays open",
+  keepsToolOpenedWhileApplying,
+);
+
+async function startsWithEmptyBar(): Promise<void> {
+  engine.imported = false;
+  show();
+  await screen.findByText("Open a dataset");
+  const bar = screen.getByRole("navigation", { name: "Saved items" });
+  expect(bar.textContent).toBe("");
+}
+test("the left bar is empty until something is saved", startsWithEmptyBar);
+
+async function profilesOnPlotSheet(): Promise<void> {
+  await openPlot();
+  await savePlot("Income");
+  await press(/^Income/);
+  await screen.findByRole("tab", { name: "Income", selected: true });
+  await press("Bar");
+  const chart = useWorkspace.getState().chart;
+  await pressTab("Data");
+  await press("Column");
+  const field = await screen.findByLabelText<HTMLSelectElement>("Column");
+  expect(field.value).toBe("region");
+  type("Column", "price");
+  await screen.findByText("412.8571");
+  expect(useWorkspace.getState()).toMatchObject({ chart, savedChart: "c1" });
+  await pressTab("Plot");
+  await press("Histogram");
+  await screen.findByRole("img", { name: "Distribution of price" });
+  await pressTab("Data");
+  await press("Column");
+  expect((await screen.findByLabelText<HTMLSelectElement>("Column")).value).toBe(
+    "price",
+  );
+}
+test("a column can be profiled on a plot sheet", profilesOnPlotSheet);
+
+async function keepsShownRows(): Promise<void> {
+  await movePlotOut();
+  await press("East bar");
+  await press("Show rows");
+  await screen.findByText("grid");
+  await pressTab("Bar: region");
+  await press("Move to bottom panel");
+  await screen.findByText("grid");
+  expect(useWorkspace.getState().pick).toMatchObject({
+    kept: true,
+    marks: [{ point: 1 }],
+  });
+}
+test("moving a plot down keeps the rows it highlighted", keepsShownRows);
+
+async function keepsReplacedPlot(): Promise<void> {
+  await movePlotOut();
+  await pressTab("orders.csv");
+  await press("Scatter");
+  await screen.findByRole("img", { name: "price against price" });
+  type("X axis", "qty");
+  await pressTab("Bar: region");
+  await press("Move to bottom panel");
+  await screen.findByRole("img", { name: "Number of rows by region" });
+  await screen.findByText(/The plot that was there now has its own sheet\./);
+  expect(sheetNames()).toEqual(["orders.csv", "Scatter: qty"]);
+  await pressTab("Scatter: qty");
+  await press("Move to bottom panel");
+  expect(sheetNames()).toEqual(["orders.csv", "Bar: region"]);
+}
+test("a plot moved down does not discard the one it replaces", keepsReplacedPlot);

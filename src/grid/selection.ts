@@ -5,6 +5,7 @@ const BYTE = 8;
 export interface Selection {
   rows: number;
   count: number;
+  hidden: number;
   mask: Uint8Array;
 }
 
@@ -15,6 +16,7 @@ export function toSelection(data: ChartRowsData): Selection {
   return {
     rows: data.matching_rows,
     count: data.selected_rows,
+    hidden: data.hidden_rows,
     mask: Uint8Array.from(atob(data.mask), toCode),
   };
 }

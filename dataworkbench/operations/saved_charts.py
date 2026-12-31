@@ -27,7 +27,7 @@ class SavedChartId(Contract):
 
 
 class SavedCharts(Contract):
-    """The saved charts of a dataset, oldest first."""
+    """The saved charts of every dataset, oldest first."""
 
     charts: list[SavedChart]
 
@@ -42,10 +42,9 @@ def save_chart(context: ExecutionContext, parameters: SaveChartParameters) -> Ou
 
 
 def list_charts(context: ExecutionContext, _parameters: NoParameters) -> Outcome:
-    """Describe every saved chart of the dataset."""
-    dataset_id = context.require_target().dataset_id
-    found = SavedCharts(charts=context.metadata.charts(dataset_id))
-    return Outcome(found.model_dump(mode="json"), dataset_id)
+    """Describe every saved chart of the workspace."""
+    found = SavedCharts(charts=context.metadata.charts())
+    return Outcome(found.model_dump(mode="json"), None)
 
 
 def delete_chart(context: ExecutionContext, parameters: SavedChartId) -> Outcome:
@@ -59,7 +58,7 @@ SAVE_CHART = OperationDefinition(
     "chart.save", 1, EffectType.WRITE, SaveChartParameters, save_chart
 )
 LIST_CHARTS = OperationDefinition(
-    "chart.list", 1, EffectType.READ, NoParameters, list_charts
+    "chart.list", 2, EffectType.LIST, NoParameters, list_charts
 )
 DELETE_CHART = OperationDefinition(
     "chart.delete", 1, EffectType.WRITE, SavedChartId, delete_chart

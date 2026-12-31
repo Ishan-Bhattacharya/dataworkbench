@@ -3,24 +3,23 @@ import { useState, type FormEvent, type ReactElement } from "react";
 import type { CleaningId, ColumnInfo, Parameters, Target } from "../engine/contracts";
 import { named, SelectField, TextField, type Choice } from "../fields";
 import { kindOf } from "../format";
-import { useWorkspace, type Panel } from "../workspace/store";
+import type { CleaningTool, Draft } from "../workspace/sheets";
+import { useWorkspace } from "../workspace/store";
 import { ChangePreview } from "./ChangePreview";
 import { useChange } from "./useChange";
 
-type Values = Record<string, string>;
-
 interface FormProps {
   columns: ColumnInfo[];
-  values: Values;
+  values: Draft;
   set: (name: string) => (value: string) => void;
 }
 
 interface Definition {
   operationId: CleaningId;
   title: string;
-  defaults: Values;
+  defaults: Draft;
   Fields: (props: FormProps) => ReactElement;
-  toParameters: (values: Values, columns: ColumnInfo[]) => Parameters;
+  toParameters: (values: Draft, columns: ColumnInfo[]) => Parameters;
 }
 
 const ALL_COLUMNS = "";
@@ -49,7 +48,7 @@ const ON_ERROR = [
   { value: "blank", label: "Make them blank" },
 ];
 
-function read(values: Values, name: string): string {
+function read(values: Draft, name: string): string {
   return values[name] ?? "";
 }
 
@@ -94,7 +93,7 @@ function FillFields(props: FormProps): ReactElement {
   );
 }
 
-function fillParameters(values: Values, columns: ColumnInfo[]): Parameters {
+function fillParameters(values: Draft, columns: ColumnInfo[]): Parameters {
   const { column = "", method = "", value = "" } = values;
   if (method !== "value") {
     return { column, method };
@@ -132,7 +131,7 @@ function DuplicateFields({ columns, values, set }: FormProps): ReactElement {
   );
 }
 
-function duplicateParameters({ match = "", keep = "" }: Values): Parameters {
+function duplicateParameters({ match = "", keep = "" }: Draft): Parameters {
   if (match === ALL_COLUMNS) {
     return { keep };
   }
@@ -175,11 +174,11 @@ function TypeFields(props: FormProps): ReactElement {
   );
 }
 
-function readsDates(values: Values): boolean {
+function readsDates(values: Draft): boolean {
   return values["target"] === "date" || values["target"] === "datetime";
 }
 
-function typeParameters(values: Values): Parameters {
+function typeParameters(values: Draft): Parameters {
   const { column = "", target = "", on_error = "", format = "" } = values;
   if (format === "" || !readsDates(values)) {
     return { column, target, on_error };
@@ -187,7 +186,7 @@ function typeParameters(values: Values): Parameters {
   return { column, target, on_error, date_format: format };
 }
 
-const DEFINITIONS: Record<Exclude<Panel, "profile">, Definition> = {
+const DEFINITIONS: Record<CleaningTool, Definition> = {
   fill: {
     operationId: "clean.fill_blanks",
     title: "Fill blanks",
@@ -212,24 +211,30 @@ const DEFINITIONS: Record<Exclude<Panel, "profile">, Definition> = {
 };
 
 export function ChangePanel({
-  panel,
+  tool,
   target,
   columns,
 }: {
-  panel: Exclude<Panel, "profile">;
+  tool: CleaningTool;
   target: Target;
   columns: ColumnInfo[];
 }): ReactElement {
-  const { column, filters, show } = useWorkspace();
-  const { operationId, title, defaults, Fields, toParameters } = DEFINITIONS[panel];
-  const initial = { ...defaults, column: column ?? columns[0]?.name ?? "" };
-  const [values, setValues] = useState<Values>(initial);
+  const { column, filters, draft, setDraft, chooseTool } = useWorkspace();
+  const { operationId, title, defaults, Fields, toParameters } = DEFINITIONS[tool];
+  const version = String(target.version);
+  let initial: Draft = { ...defaults, column: column ?? columns[0]?.name ?? "" };
+  if (draft["version"] === version) {
+    initial = draft;
+  }
+  const [values, setValues] = useState<Draft>(initial);
   const change = useChange(operationId, target);
 
   function set(name: string): (value: string) => void {
     return function update(value) {
       change.discard();
-      setValues({ ...values, [name]: value });
+      const next = { ...values, [name]: value, version };
+      setValues(next);
+      setDraft(next);
     };
   }
   function preview(event: FormEvent): void {
@@ -238,7 +243,7 @@ export function ChangePanel({
     change.preview(toParameters(values, columns));
   }
   function close(): void {
-    show("profile");
+    chooseTool("column");
   }
 
   let scope: ReactElement | null = null;

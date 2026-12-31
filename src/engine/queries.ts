@@ -2,23 +2,29 @@ import {
   keepPreviousData,
   MutationCache,
   QueryClient,
+  skipToken,
   useIsFetching,
   useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
+  type SkipToken,
   type UseMutationResult,
   type UseQueryResult,
 } from "@tanstack/react-query";
 
+import { pinned } from "../chart/choices";
 import type { ChartImage } from "../chart/image";
 import type { Destination } from "../saveFile";
-import { useWorkspace, type DrawnChart, type Pick } from "../workspace/store";
+import { sheetOf, type DrawnChart, type Pick } from "../workspace/sheets";
+import { fileName } from "../workspace/names";
+import { isSameWork, useWorkspace, type Workspace } from "../workspace/store";
 import { plural } from "../format";
 import { toSelection, type Selection } from "../grid/selection";
 import { CancelledError, describeError, run, type Success } from "./client";
 import type {
   ChartSpec,
+  ColumnInfo,
   CorrelationData,
   DatasetSummary,
   Filter,
@@ -46,6 +52,11 @@ export interface View {
   target: Target;
   filters: Filter[];
   sort: SortKey[];
+}
+
+export interface Shown {
+  view: View;
+  columns: ColumnInfo[];
 }
 
 interface Abortable {
@@ -107,27 +118,44 @@ export function useFirstPage(view: View): UseQueryResult<PageData> {
   return useQuery({ ...pageOptions(view, 0), placeholderData: keepPreviousData });
 }
 
+export function useAnyPage({ target }: View): UseQueryResult<PageData> {
+  return useFirstPage({ target, filters: [], sort: [] });
+}
+
 export interface Profile {
   profile: ProfileData;
   notes: string[];
 }
 
-export function useProfile(
+type Fetcher<Data> = () => Promise<Data>;
+
+function profileFetcher(
   target: Target,
   column: string,
   filters: Filter[],
-): UseQueryResult<Profile> {
-  async function fetchProfile(): Promise<Profile> {
+): Fetcher<Profile> {
+  return async function fetchProfile() {
     const { data, warnings } = await run(
       "dataset.profile_column",
       { column, filters },
       { target },
     );
     return { profile: data, notes: warnings };
+  };
+}
+
+export function useProfile(
+  target: Target,
+  column: string | null,
+  filters: Filter[],
+): UseQueryResult<Profile> {
+  let queryFn: Fetcher<Profile> | SkipToken = skipToken;
+  if (column !== null) {
+    queryFn = profileFetcher(target, column, filters);
   }
   return useQuery({
     queryKey: ["profile", target, column, filters],
-    queryFn: fetchProfile,
+    queryFn,
     staleTime: Infinity,
   });
 }
@@ -235,19 +263,30 @@ export function useTest(
   return useNoted("dataset.run_test", { question, filters }, target);
 }
 
-export function useChart(
+function chartFetcher(
   target: Target,
   spec: ChartSpec,
   filters: Filter[],
-): UseQueryResult<DrawnChart> {
-  async function fetchChart(): Promise<DrawnChart> {
+): Fetcher<DrawnChart> {
+  return async function fetchChart() {
     const parameters = { chart: spec, filters };
     const { data, warnings } = await run("dataset.chart", parameters, { target });
     return { target, filters, chart: data, spec, notes: warnings };
+  };
+}
+
+export function useChart(
+  target: Target,
+  spec: ChartSpec | null,
+  filters: Filter[],
+): UseQueryResult<DrawnChart> {
+  let queryFn: Fetcher<DrawnChart> | SkipToken = skipToken;
+  if (spec !== null) {
+    queryFn = chartFetcher(target, spec, filters);
   }
   return useQuery({
     queryKey: ["chart", target, spec, filters],
-    queryFn: fetchChart,
+    queryFn,
     placeholderData: keepPreviousData,
     staleTime: Infinity,
     gcTime: PAGE_LIFETIME,
@@ -262,14 +301,16 @@ export function useSelection(
     if (pick === null) {
       return null;
     }
-    const parameters = { chart: pick.drawn.spec, marks: pick.marks, filters, sort };
+    const { spec, filters: drawnFrom } = pick.drawn;
+    const shown = { grid_filters: filters, sort };
+    const parameters = { chart: spec, filters: drawnFrom, marks: pick.marks, ...shown };
     const { data } = await run("dataset.chart_rows", parameters, { target });
     return toSelection(data);
   }
   const marks = pick?.marks ?? null;
-  const spec = pick?.drawn.spec ?? null;
+  const drawing = pick && [pick.drawn.spec, pick.drawn.filters];
   return useQuery({
-    queryKey: ["chart rows", target, spec, marks, filters, sort],
+    queryKey: ["chart rows", target, drawing, marks, filters, sort],
     queryFn: fetchRows,
     staleTime: Infinity,
     gcTime: PAGE_LIFETIME,
@@ -278,15 +319,12 @@ export function useSelection(
 
 const SAVED_CHARTS = "saved charts";
 
-export function useSavedCharts(target: Target): UseQueryResult<SavedChart[]> {
+export function useSavedCharts(): UseQueryResult<SavedChart[]> {
   async function fetchCharts(): Promise<SavedChart[]> {
-    const { data } = await run("chart.list", {}, { target });
+    const { data } = await run("chart.list", {});
     return data.charts;
   }
-  return useQuery({
-    queryKey: [SAVED_CHARTS, target.datasetId],
-    queryFn: fetchCharts,
-  });
+  return useQuery({ queryKey: [SAVED_CHARTS], queryFn: fetchCharts });
 }
 
 export function useSaveChart({
@@ -300,10 +338,14 @@ export function useSaveChart({
     const parameters = { name, chart: spec, filters };
     const { data } = await run("chart.save", parameters, { target });
     await client.invalidateQueries({ queryKey: [SAVED_CHARTS] });
-    const { chart, filters: current, nameChart } = useWorkspace.getState();
-    if (chart === before.chart && current === before.filters) {
-      nameChart(data.chart_id);
+    const id = before.sheet ?? "";
+    const now = useWorkspace.getState();
+    const current = sheetOf(now, id);
+    if (current?.chart === before.chart && current.filters === before.filters) {
+      const chart = pinned(before.chart, spec);
+      now.change(id, { savedChart: data.chart_id, chart });
     }
+    now.finish(id, "savePlot", "savePlot");
   }
   return useMutation({ mutationFn: save });
 }
@@ -313,7 +355,7 @@ export function useDeleteChart(target: Target): UseMutationResult<void, Error, s
   async function remove(chartId: string): Promise<void> {
     await run("chart.delete", { chart_id: chartId }, { target });
     await client.invalidateQueries({ queryKey: [SAVED_CHARTS] });
-    useWorkspace.getState().nameChart(null);
+    useWorkspace.getState().forgetChart(chartId);
   }
   return useMutation({ mutationFn: remove });
 }
@@ -337,7 +379,7 @@ export function useExportImage(
 ): UseMutationResult<void, Error, ChartImage> {
   async function write(image: ChartImage): Promise<void> {
     await run("chart.export_image", { ...image }, { target });
-    useWorkspace.getState().announce(`Saved the chart to ${image.path}`);
+    useWorkspace.getState().announce(`Saved the plot to ${image.path}`);
   }
   return useMutation({ mutationFn: write });
 }
@@ -349,18 +391,43 @@ export function useRefreshDatasets(): () => Promise<void> {
   };
 }
 
+function openIfIdle(before: Workspace, datasetId: string | null): boolean {
+  const idle = datasetId !== null && isSameWork(before, useWorkspace.getState());
+  if (idle) {
+    before.open(datasetId);
+  }
+  return idle;
+}
+
 export function useImport(): UseMutationResult<void, Error, string> {
   const refresh = useRefreshDatasets();
   async function load(path: string): Promise<void> {
     const before = useWorkspace.getState();
     const { dataset_id } = await run("dataset.import", { path });
     await refresh();
-    const untouched = useWorkspace.getState() === before;
-    if (dataset_id !== null && untouched) {
-      before.open(dataset_id);
+    if (!openIfIdle(before, dataset_id)) {
+      before.announce(`${fileName(path)} is ready. Open it from the left bar.`);
     }
   }
   return useMutation({ mutationKey: JOB_KEY, mutationFn: load });
+}
+
+export function useSaveAs({
+  target,
+  filters,
+  sort,
+}: View): UseMutationResult<void, Error, string> {
+  const refresh = useRefreshDatasets();
+  async function save(name: string): Promise<void> {
+    const before = useWorkspace.getState();
+    const parameters = { name, filters, sort };
+    const { data, dataset_id } = await run("dataset.save_as", parameters, { target });
+    await refresh();
+    openIfIdle(before, dataset_id);
+    before.finish(before.sheet ?? "", "saveAs", "saveAs");
+    before.announce(`Saved ${plural(data.row_count, "row")} as ${name}`);
+  }
+  return useMutation({ mutationKey: JOB_KEY, mutationFn: save });
 }
 
 export function useRestore(

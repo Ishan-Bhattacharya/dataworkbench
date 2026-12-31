@@ -175,3 +175,21 @@ def test_unknown_sort_columns(engine: Engine, table: str) -> None:
     chosen: JsonValue = [mark(draw(engine, table, CHARTS[0]), 0, 0)]
     result = submit(engine, table, CHARTS[0], chosen, sort=[{"column": "gone"}])
     assert error_code(result) is ErrorCode.COLUMN_NOT_FOUND
+
+
+def test_rows_that_the_grid_hides_are_counted(engine: Engine, table: str) -> None:
+    """A chart may cover rows that the filters of the grid leave out."""
+    chart: JsonValue = {"kind": "bar", "x": "name", "measure": "count"}
+    drawn = draw(engine, table, chart)
+    chosen: JsonValue = [mark(drawn, 0, 0)]
+    shown: JsonValue = [{"operator": "lt", "column": "id", "value": 100}]
+    result = submit(engine, table, chart, chosen, grid_filters=shown)
+    name = drawn.series[0].x[0]
+    expected = [row for row in range(100) if TABLE["name"][row] == name]
+    assert positions(result) == expected
+    data = ChartRowsData.model_validate(result.data)
+    assert data.matching_rows == 100
+    assert data.selected_rows + data.hidden_rows == drawn.series[0].y[0]
+    unknown: JsonValue = [{"operator": "is_null", "column": "gone"}]
+    refused = submit(engine, table, chart, chosen, grid_filters=unknown)
+    assert error_code(refused) is ErrorCode.COLUMN_NOT_FOUND
