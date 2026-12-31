@@ -16,8 +16,9 @@ class NoResize implements ResizeObserver {
 
 globalThis.ResizeObserver = NoResize;
 
-function ignoreScroll(): void {
+function ignoreCall(): void {
   return undefined;
 }
 
-Element.prototype.scrollIntoView = ignoreScroll;
+Element.prototype.scrollIntoView = ignoreCall;
+Element.prototype.setPointerCapture = ignoreCall;

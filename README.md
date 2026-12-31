@@ -1,6 +1,6 @@
 # DataWorkbench AI
 
-A local-first desktop IDE for structured data analysis. This is early work. The desktop app imports CSV, TSV and Parquet files, shows them in a grid, filters and sorts rows, profiles columns, draws charts, exports data and chart images, and fills blanks, removes duplicates or changes types with a preview and undo. Data and plots each open on their own sheet, saved plots and saved copies of filtered rows are listed on the left, and File opens imports and exports; the Data, Plot and Transform tabs hold the other tools, with settings on the right and results at the bottom. The Settings tab switches between a dark and a light theme. Imports and previews run in the background and can be cancelled. Pipelines and the AI copilot do not exist yet.
+A local-first desktop IDE for structured data analysis. This is early work. The desktop app imports CSV, TSV, Parquet and Excel files, shows them in a grid, filters and sorts rows, profiles columns, draws charts, exports data and chart images, and fills blanks, removes duplicates or changes types with a preview and undo. Data and plots each open on their own sheet, saved plots and saved copies of filtered rows are listed on the left, and File opens imports and exports; the Data, Plot and Transform tabs hold the other tools, with settings on the right and results at the bottom. The Settings tab switches between a dark and a light theme. Imports and previews run in the background and can be cancelled. Pipelines and the AI copilot do not exist yet.
 
 ## Install
 
@@ -144,11 +144,13 @@ The `finding` holds the estimate with its 95% interval, the effect size, the sta
 
 - `dataset.chart` takes a `chart` (`kind`, `x`, and where they apply `y`, `measure`, `color`) and optional `filters`.
 - `dataset.chart_rows` also takes `sort` and `marks`, each with the `series`, `point` and `x` of a drawn mark. `grid_filters` are the filters of the grid when they differ from those of the chart. It returns `selected_rows`, `hidden_rows` (behind the marks but not in the grid) and `mask`, base64 text with one bit for each row of the grid in display order, lowest bit first.
-- `chart.save` stores a chart and its filters under a `name`, `chart.list` takes no dataset and returns the saved charts of all of them, and `chart.delete` takes a `chart_id`.
+- `chart.save` stores a chart and its filters under a `name`, `chart.list` takes no dataset and returns the saved charts of all of them, `chart.rename` takes a `chart_id` and a new `name`, and `chart.delete` takes a `chart_id`.
 
 ### Export
 
 - `dataset.save_as` copies the rows that match `filters`, in `sort` order, to a new dataset called `name`, and returns its `dataset_id`. The copy has its own versions and row IDs. A name in use, or filters that match nothing, are refused. It runs as a background job.
+- `dataset.import` takes a `path`, and for a workbook with several sheets also a `sheet`. `file.list_sheets` takes the `path` of a workbook and returns its `sheets`, each with a `name` and whether it is `hidden`. Excel cells that hold an error or a formula that was never calculated become blank, and a warning names them. Files with a password and the older `.xls` format are refused.
+- `dataset.rename` changes the `name`; a name in use is refused. `dataset.delete` deletes a dataset with its versions, saved charts and open preview, and stops the work running on it. This cannot be undone. Copies made from it and imported files stay.
 - `dataset.export` writes the rows that match `filters`, in `sort` order, to `path`. The extension sets the format: `.csv`, `.tsv` or `.parquet`. It runs as a background job. CSV and TSV cannot hold lists, structs, durations or binary data, so such columns are refused by name.
 - `chart.export_image` writes a PNG or SVG picture, sent as base64 in `image`, to `path`.
 

@@ -22,7 +22,7 @@ import {
 } from "./engine/queries";
 import { useEdit } from "./grid/useEdit";
 import { useTheme } from "./theme";
-import { EMPTY, useWorkspace } from "./workspace/store";
+import { EMPTY, followSheets, useWorkspace } from "./workspace/store";
 
 function GridStub({ view }: { view: View }): ReactElement {
   useFirstPage(view);
@@ -237,6 +237,61 @@ async function importsOneFormat(): Promise<void> {
   await waitFor(asked);
 }
 test("each import option asks for its own format", importsOneFormat);
+
+async function importsWorkbook(): Promise<void> {
+  engine.imported = false;
+  engine.picked = "/data/sales.xlsx";
+  engine.notes.set("dataset.import", ["1 cell (B2) became blank."]);
+  show();
+  await chooseFile("Import Excel…");
+  await screen.findByText("grid");
+  expect(engine.asked[0]).toMatchObject({
+    options: { filters: [{ extensions: ["xlsx", "xlsm", "XLSX", "XLSM"] }] },
+  });
+  expect(engine.sent("dataset.import")[0]?.parameters).toEqual({
+    path: "/data/sales.xlsx",
+  });
+  const warning = "sales.xlsx: 1 cell (B2) became blank.";
+  await screen.findByText(warning);
+  engine.failures.set("file.list_sheets", "It has a password.");
+  await chooseFile("Import Excel…");
+  await screen.findByText("It has a password.");
+  expect(screen.queryByText(warning)).toBeNull();
+}
+test("a workbook with one sheet opens by itself", importsWorkbook);
+
+async function choosesSheets(): Promise<void> {
+  engine.imported = false;
+  engine.picked = "/data/sales.xlsx";
+  engine.sheets = [
+    { name: "Old", hidden: true },
+    { name: "Q1", hidden: false },
+    { name: "Q2", hidden: false },
+  ];
+  show();
+  await chooseFile("Import Excel…");
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByLabelText<HTMLInputElement>("Q1").checked).toBe(true);
+  expect(within(dialog).getByLabelText<HTMLInputElement>(/^Old/).checked).toBe(false);
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(engine.sent("dataset.import")).toEqual([]);
+  await chooseFile("Import Excel…");
+  fireEvent.click(await screen.findByLabelText("Q1"));
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled,
+  ).toBe(true);
+  fireEvent.click(screen.getByLabelText("Q2"));
+  fireEvent.click(screen.getByLabelText("Q1"));
+  await press("Import");
+  await screen.findByText("Imported 2 sheets. They are in the left bar.");
+  function sheetOf({ parameters }: SentCall): unknown {
+    return parameters["sheet"];
+  }
+  expect(engine.sent("dataset.import").map(sheetOf)).toEqual(["Q1", "Q2"]);
+  await screen.findByText("grid");
+}
+test("a workbook with several sheets asks which to import", choosesSheets);
 
 async function reportsFailedImport(): Promise<void> {
   engine.failures.set("dataset.import", "The file is malformed.");
@@ -1293,7 +1348,7 @@ async function usesMenuFromKeyboard(): Promise<void> {
   }
   expect(focused()).toBe("Open");
   fireEvent.keyDown(menu, { key: "ArrowUp" });
-  expect(focused()).toBe("Transform");
+  expect(focused()).toBe("Delete…");
   fireEvent.keyDown(menu, { key: "ArrowDown" });
   expect(focused()).toBe("Open");
   fireEvent.keyDown(menu, { key: "Escape" });
@@ -1670,3 +1725,128 @@ async function sparesAnEdit(): Promise<void> {
   expect(engine.sent("job.cancel")).toEqual([]);
 }
 test("cancelling cleaning previews spares an edit", sparesAnEdit);
+
+async function renamesTo(item: string, name: string, key = "Enter"): Promise<void> {
+  await chooseFor(item, "Rename");
+  const label = `New name for ${item}`;
+  type(label, name);
+  const field = screen.getByLabelText(label);
+  if (key === "Enter") {
+    fireEvent.submit(field);
+    return;
+  }
+  fireEvent.keyDown(field, { key });
+}
+
+async function renames(): Promise<void> {
+  await openPlot();
+  await savePlot("Income");
+  await renamesTo("orders.csv", "Ignored", "Escape");
+  await screen.findByRole("button", { name: "Actions for orders.csv" });
+  expect(engine.sent("dataset.rename")).toEqual([]);
+  await renamesTo("orders.csv", " Orders 2026 ");
+  await screen.findByRole("button", { name: "Actions for Orders 2026" });
+  await screen.findByRole("tab", { name: "Orders 2026" });
+  await renamesTo("Income", "Revenue");
+  await screen.findByRole("button", { name: "Actions for Revenue" });
+  expect(engine.sent("chart.rename")[0]?.parameters).toEqual({
+    chart_id: "c1",
+    name: "Revenue",
+  });
+  engine.failures.set("dataset.rename", "There is already data called Copy.");
+  await renamesTo("Orders 2026", "Copy");
+  await screen.findByText("There is already data called Copy.");
+  expect(screen.getByLabelText("New name for Orders 2026")).toBeTruthy();
+}
+test("data and plots can be renamed", renames);
+
+async function deletesData(): Promise<void> {
+  await movePlotOut();
+  await pressTab("orders.csv");
+  await chooseFor("orders.csv", "Delete…");
+  const question = await screen.findByRole("alertdialog");
+  expect(document.activeElement?.textContent).toBe("Cancel");
+  fireEvent.keyDown(question, { key: "Tab", shiftKey: true });
+  expect(document.activeElement?.textContent).toBe("Delete");
+  fireEvent.keyDown(question, { key: "Tab" });
+  expect(document.activeElement?.textContent).toBe("Cancel");
+  fireEvent.keyDown(question, { key: "Escape" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(engine.sent("dataset.delete")).toEqual([]);
+  await chooseFor("orders.csv", "Delete…");
+  await press("Delete");
+  await screen.findByText("Open a dataset");
+  function gone(): void {
+    expect(screen.queryByRole("button", { name: /^orders/ })).toBeNull();
+  }
+  await waitFor(gone);
+  expect(sheetNames()).toEqual([]);
+  expect(engine.sent("dataset.delete")).toHaveLength(1);
+}
+test("deleting data asks first and closes its sheets", deletesData);
+
+function placeFlaps(): HTMLElement[] {
+  const flaps = [...document.querySelectorAll<HTMLElement>("[data-sheet]")];
+  function place(flap: HTMLElement, index: number): void {
+    const box = new DOMRect(index * 100, 0, 100, 20);
+    function measure(): DOMRect {
+      return box;
+    }
+    flap.getBoundingClientRect = measure;
+  }
+  flaps.forEach(place);
+  return flaps;
+}
+
+async function reordersSheets(): Promise<void> {
+  await movePlotOut();
+  expect(sheetNames()).toEqual(["orders.csv", "Bar: region"]);
+  const row = screen.getByRole("tablist", { name: "Sheets" });
+  const [first] = placeFlaps();
+  if (first === undefined) {
+    throw new Error("no flap");
+  }
+  fireEvent.pointerDown(first, { button: 0, clientX: 50 });
+  fireEvent.pointerMove(row, { clientX: 53 });
+  fireEvent.pointerMove(row, { clientX: 160 });
+  fireEvent.pointerUp(row);
+  fireEvent.pointerMove(row, { clientX: 10 });
+  expect(sheetNames()).toEqual(["Bar: region", "orders.csv"]);
+  const keys = { key: "PageUp", ctrlKey: true, shiftKey: true };
+  const flap = screen.getByRole("tab", { name: "orders.csv" });
+  fireEvent.keyDown(flap, keys);
+  fireEvent.keyDown(flap, keys);
+  expect(sheetNames()).toEqual(["orders.csv", "Bar: region"]);
+  expect(document.activeElement).toBe(flap);
+}
+test("sheets can be put in another order", reordersSheets);
+
+function restart(): void {
+  cleanup();
+  useWorkspace.setState(EMPTY);
+}
+
+async function reopensSheets(): Promise<void> {
+  const stopFollowing = followSheets();
+  await movePlotOut();
+  await pressTab("orders.csv");
+  await pressTab("Data");
+  await press("Save as data");
+  const { filters, sort } = arrangeRows();
+  restart();
+  show();
+  await screen.findByRole("tab", { name: "orders.csv", selected: true });
+  expect(sheetNames()).toEqual(["orders.csv", "Bar: region"]);
+  expect(useWorkspace.getState()).toMatchObject({ filters, sort, tool: "column" });
+  engine.deleted.add("d1");
+  restart();
+  show();
+  await screen.findByText("Open a dataset");
+  localStorage.setItem("sheets", "not valid");
+  engine.deleted.clear();
+  restart();
+  show();
+  await screen.findByText("Open a dataset");
+  stopFollowing();
+}
+test("open sheets come back after a restart", reopensSheets);

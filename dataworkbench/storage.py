@@ -29,14 +29,24 @@ class Storage:
         staging = root / "staging"
         staging.mkdir(exist_ok=True)
         self._staging = Path(tempfile.mkdtemp(dir=staging))
+        self._removed: list[Path] = []
 
     def close(self) -> None:
-        """Delete unpublished files, including open previews."""
+        """Delete unpublished files, open previews and what was still in use."""
+        for folder in self._removed:
+            shutil.rmtree(folder, ignore_errors=True)
         shutil.rmtree(self._staging, ignore_errors=True)
 
     def owns(self, path: Path) -> bool:
         """Tell whether a path lies inside the workspace folder."""
         return path.resolve().is_relative_to(self._root)
+
+    def remove(self, dataset_id: str) -> None:
+        """Delete a dataset's files. Windows keeps open ones until closing."""
+        folder = self._datasets / dataset_id
+        shutil.rmtree(folder, ignore_errors=True)
+        if folder.exists():
+            self._removed.append(folder)
 
     def version_path(self, dataset_id: str, number: int) -> Path:
         """Return where a published dataset version lives."""

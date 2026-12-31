@@ -13,6 +13,7 @@ import type {
   Filter,
   Method,
   SavedChart,
+  SheetInfo,
   SortKey,
 } from "../engine/contracts";
 import type { TestChoices } from "../inference/questions";
@@ -24,7 +25,10 @@ import {
   dataSheetId,
   finishTool,
   forgetPlot,
+  keepData,
+  moveSheet,
   NO_SHEETS,
+  openData,
   savedPlotSheet,
   sheetOf,
   showSheet,
@@ -36,6 +40,13 @@ import {
   type Sheets,
   type Tool,
 } from "./sheets";
+
+import { readSheets, writeSheets } from "./savedSheets";
+
+export interface Workbook {
+  path: string;
+  sheets: SheetInfo[];
+}
 
 export type RibbonTab = "data" | "plot" | "transform" | "settings";
 
@@ -51,14 +62,18 @@ const PLOT_TOOLS: Tool[] = ["filter", "column", "dataset", "chart", "savePlot"];
 
 export interface Workspace extends Sheets {
   plots: number;
+  restored: boolean;
   ribbon: RibbonTab;
   ribbonOpen: boolean;
   fileOpen: boolean;
+  workbook: Workbook | null;
   problem: string | null;
   notice: string | null;
   open: (datasetId: string) => void;
   openSheet: (id: string) => void;
   close: (id: string) => void;
+  move: (id: string, to: number) => void;
+  restore: (datasetIds: string[]) => void;
   change: (id: string, changes: Partial<Sheet>) => void;
   finish: (id: string, tool: Tool, next: Tool) => void;
   setDraft: (draft: Draft) => void;
@@ -70,6 +85,7 @@ export interface Workspace extends Sheets {
   toggleRibbon: () => void;
   toggleBottom: () => void;
   showFile: (fileOpen: boolean) => void;
+  askSheets: (workbook: Workbook | null) => void;
   chooseTool: (tool: Tool) => void;
   choosePlot: (kind: ChartKind) => void;
   chooseMethod: (method: Method) => void;
@@ -78,6 +94,7 @@ export interface Workspace extends Sheets {
   choose: (changes: Partial<ChartChoices>) => void;
   openChart: (saved: SavedChart) => void;
   forgetChart: (chartId: string) => void;
+  forgetData: (datasetId: string) => void;
   movePlotOut: (spec: ChartSpec) => void;
   movePlotDown: (spec: ChartSpec | null) => void;
   setPick: (pick: Pick | null) => void;
@@ -91,9 +108,11 @@ type Update = Partial<Workspace>;
 export const EMPTY = {
   ...NO_SHEETS,
   plots: 0,
+  restored: false,
   ribbon: "data",
   ribbonOpen: true,
   fileOpen: false,
+  workbook: null,
   problem: null,
   notice: null,
 } satisfies Update;
@@ -242,6 +261,23 @@ function build(set: StoreApi<Workspace>["setState"]): Workspace {
       }
       set(remove);
     },
+    move(id, to) {
+      function place(state: Workspace): Update {
+        return moveSheet(state, id, to);
+      }
+      set(place);
+    },
+    restore(datasetIds) {
+      function reopen({ restored }: Workspace): Update {
+        if (restored) {
+          return {};
+        }
+        const saved = readSheets();
+        const { plots } = saved;
+        return { ...keepData(saved, datasetIds), plots, restored: true };
+      }
+      set(reopen);
+    },
     change(id, changes) {
       function merge(state: Workspace): Update {
         return changeSheet(state, id, changes);
@@ -299,6 +335,9 @@ function build(set: StoreApi<Workspace>["setState"]): Workspace {
     },
     showFile(fileOpen) {
       set({ fileOpen });
+    },
+    askSheets(workbook) {
+      set({ workbook });
     },
     chooseTool(tool) {
       function choices(sheet: Sheet): Partial<Sheet> {
@@ -366,6 +405,15 @@ function build(set: StoreApi<Workspace>["setState"]): Workspace {
       }
       set(forget);
     },
+    forgetData(datasetId) {
+      function isOther(other: string): boolean {
+        return other !== datasetId;
+      }
+      function forget(state: Workspace): Update {
+        return keepData(state, openData(state).filter(isOther));
+      }
+      set(forget);
+    },
     movePlotOut(spec) {
       function move(state: Workspace): Update {
         return moveOut(state, spec);
@@ -411,8 +459,20 @@ function build(set: StoreApi<Workspace>["setState"]): Workspace {
 
 export const useWorkspace = create<Workspace>()(build);
 
+function remember(state: Workspace): void {
+  if (state.restored) {
+    writeSheets(state);
+  }
+}
+
+export function followSheets(): () => void {
+  return useWorkspace.subscribe(remember);
+}
+
 export function isSameWork(before: Workspace, now: Workspace): boolean {
-  const { ribbon, ribbonOpen, bottomOpen, fileOpen, problem, notice } = now;
-  const layout = { ribbon, ribbonOpen, bottomOpen, fileOpen, problem, notice };
+  const { ribbon, ribbonOpen, bottomOpen, fileOpen, workbook } = now;
+  const { problem, notice } = now;
+  const shown = { ribbon, ribbonOpen, bottomOpen, fileOpen, workbook };
+  const layout = { ...shown, problem, notice };
   return !CLEANING.includes(now.tool) && shallow({ ...before, ...layout }, now);
 }

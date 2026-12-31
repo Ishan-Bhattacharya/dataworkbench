@@ -214,3 +214,32 @@ export function forgetPlot(state: Sheets, chartId: string): Partial<Sheets> {
   const parked = Object.fromEntries(Object.entries(state.parked).map(forgetEntry));
   return { parked, savedChart: forget(state).savedChart };
 }
+
+export function moveSheet(state: Sheets, id: string, to: number): Partial<Sheets> {
+  function isOther(other: string): boolean {
+    return other !== id;
+  }
+  const last = state.sheets.length - 1;
+  if (state.sheets.indexOf(id) === to || to < 0 || to > last) {
+    return {};
+  }
+  return { sheets: state.sheets.filter(isOther).toSpliced(to, 0, id) };
+}
+
+export function keepData(state: Sheets, datasetIds: string[]): Sheets {
+  let kept = state;
+  for (const id of state.sheets) {
+    const datasetId = sheetOf(state, id)?.datasetId ?? "";
+    if (!datasetIds.includes(datasetId)) {
+      kept = closeSheet(kept, id);
+    }
+  }
+  return kept;
+}
+
+export function openData(state: Sheets): string[] {
+  function dataOf(id: string): string {
+    return sheetOf(state, id)?.datasetId ?? "";
+  }
+  return state.sheets.map(dataOf);
+}

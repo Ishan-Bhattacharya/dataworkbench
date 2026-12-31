@@ -26,6 +26,12 @@ class SavedChartId(Contract):
     chart_id: str
 
 
+class RenameChartParameters(SavedChartId):
+    """Which saved chart, and what to call it from now on."""
+
+    name: ChartName
+
+
 class SavedCharts(Contract):
     """The saved charts of every dataset, oldest first."""
 
@@ -47,6 +53,16 @@ def list_charts(context: ExecutionContext, _parameters: NoParameters) -> Outcome
     return Outcome(found.model_dump(mode="json"), None)
 
 
+def rename_chart(
+    context: ExecutionContext, parameters: RenameChartParameters
+) -> Outcome:
+    """Change the name of a saved chart."""
+    dataset_id = context.require_target().dataset_id
+    chart_id, name = parameters.chart_id, parameters.name
+    context.metadata.rename_chart(dataset_id, chart_id, name)
+    return Outcome({}, dataset_id)
+
+
 def delete_chart(context: ExecutionContext, parameters: SavedChartId) -> Outcome:
     """Forget a saved chart."""
     dataset_id = context.require_target().dataset_id
@@ -59,6 +75,9 @@ SAVE_CHART = OperationDefinition(
 )
 LIST_CHARTS = OperationDefinition(
     "chart.list", 2, EffectType.LIST, NoParameters, list_charts
+)
+RENAME_CHART = OperationDefinition(
+    "chart.rename", 1, EffectType.WRITE, RenameChartParameters, rename_chart
 )
 DELETE_CHART = OperationDefinition(
     "chart.delete", 1, EffectType.WRITE, SavedChartId, delete_chart

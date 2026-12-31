@@ -176,6 +176,28 @@ def move_current(session: Session, dataset_id: str, expected: int, new: int) -> 
         raise stale()
 
 
+def unknown_dataset(dataset_id: str) -> OperationFailedError:
+    """Build the failure of a request for a dataset that is not there."""
+    return OperationFailedError(
+        ErrorCode.DATASET_NOT_FOUND, f"No dataset {dataset_id}."
+    )
+
+
+def unknown_chart() -> OperationFailedError:
+    """Build the failure of a request for a saved chart that is not there."""
+    return OperationFailedError(
+        ErrorCode.CHART_NOT_FOUND, "That saved chart no longer exists."
+    )
+
+
+def chart_name_taken(name: str) -> OperationFailedError:
+    """Build the failure of giving two charts of a dataset the same name."""
+    return OperationFailedError(
+        ErrorCode.CHART_NAME_TAKEN,
+        f"This dataset already has a saved chart called {name}. Choose another name.",
+    )
+
+
 def check_name(session: Session, name: str, own_id: str | None) -> None:
     """Refuse a name that another dataset has."""
     query = select(DatasetRow.id).where(DatasetRow.source_name == name)
@@ -290,7 +312,9 @@ class MetadataStore:
         """
         source_id, source_version = scope_of(request)
         with Session(self._engine) as session, session.begin():
-            source = session.get_one(DatasetRow, source_id)
+            source = session.get(DatasetRow, source_id)
+            if source is None:
+                raise unknown_dataset(source_id)
             copy = DatasetRow(
                 id=version.dataset_id,
                 workspace_id=self.workspace_id,
@@ -307,6 +331,29 @@ class MetadataStore:
             session.flush()
             check_name(session, name, version.dataset_id)
             session.add_all([origin, *version_rows(request, version, None)])
+
+    def rename_dataset(self, dataset_id: str, name: str) -> None:
+        """Change the name. Writing first takes the lock, as for a copy."""
+        query = (
+            update(DatasetRow)
+            .where(DatasetRow.id == dataset_id)
+            .values(source_name=name)
+        )
+        with Session(self._engine) as session, session.begin():
+            _ = session.execute(query)
+            check_name(session, name, dataset_id)
+
+    def delete_dataset(self, dataset_id: str) -> None:
+        """Forget a dataset, its history and its charts in one transaction."""
+        origins = delete(OriginRow).where(
+            (OriginRow.dataset_id == dataset_id)
+            | (OriginRow.source_dataset_id == dataset_id)
+        )
+        with Session(self._engine) as session, session.begin():
+            _ = session.execute(origins)
+            for row in (ChartRow, ColumnRow, OperationRow, VersionRow):
+                _ = session.execute(delete(row).where(row.dataset_id == dataset_id))
+            _ = session.execute(delete(DatasetRow).where(DatasetRow.id == dataset_id))
 
     def add_version(
         self, request: OperationRequest, content: Content, place: Callable[[int], None]
@@ -425,11 +472,7 @@ class MetadataStore:
             with Session(self._engine) as session, session.begin():
                 session.add(row)
         except IntegrityError as error:
-            raise OperationFailedError(
-                ErrorCode.CHART_NAME_TAKEN,
-                f"This dataset already has a saved chart called {name}."
-                " Choose another name.",
-            ) from error
+            raise chart_name_taken(name) from error
         return chart_id
 
     def charts(self) -> list[SavedChart]:
@@ -446,6 +489,22 @@ class MetadataStore:
                 for row in session.scalars(query)
             ]
 
+    def rename_chart(self, dataset_id: str, chart_id: str, name: str) -> None:
+        """Rename a saved chart, unless the dataset has another of that name."""
+        query = (
+            update(ChartRow)
+            .where(ChartRow.dataset_id == dataset_id, ChartRow.id == chart_id)
+            .values(name=name)
+            .returning(ChartRow.id)
+        )
+        try:
+            with Session(self._engine) as session, session.begin():
+                renamed = session.scalars(query).one_or_none()
+        except IntegrityError as error:
+            raise chart_name_taken(name) from error
+        if renamed is None:
+            raise unknown_chart()
+
     def delete_chart(self, dataset_id: str, chart_id: str) -> None:
         """Forget a saved chart, or fail if the dataset does not have it."""
         query = (
@@ -455,9 +514,7 @@ class MetadataStore:
         )
         with Session(self._engine) as session, session.begin():
             if session.scalars(query).one_or_none() is None:
-                raise OperationFailedError(
-                    ErrorCode.CHART_NOT_FOUND, "That saved chart no longer exists."
-                )
+                raise unknown_chart()
 
     def version(self, dataset_id: str, number: int) -> VersionRecord:
         """Load one version, or fail if the dataset or version is unknown."""
@@ -468,9 +525,7 @@ class MetadataStore:
         )
         with Session(self._engine) as session:
             if session.get(DatasetRow, dataset_id) is None:
-                raise OperationFailedError(
-                    ErrorCode.DATASET_NOT_FOUND, f"No dataset {dataset_id}."
-                )
+                raise unknown_dataset(dataset_id)
             row = session.get(VersionRow, (dataset_id, number))
             if row is None:
                 raise OperationFailedError(

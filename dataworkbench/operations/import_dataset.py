@@ -1,4 +1,4 @@
-"""Import a file as the first version of a new dataset."""
+"""Import a file, or a sheet of a workbook, as a new dataset."""
 
 import hashlib
 import os
@@ -18,21 +18,43 @@ from dataworkbench.contracts import (
     OperationFailedError,
 )
 from dataworkbench.delimited import scan_delimited
+from dataworkbench.excel import SUFFIXES, list_sheets, read_table
 from dataworkbench.jobs import Report
 from dataworkbench.metadata import Content, SourceRecord, VersionRecord
 from dataworkbench.registry import ExecutionContext, OperationDefinition, Outcome
 from dataworkbench.storage import ROW_ID, flush_to_disk
 
 FIRST_VERSION = 1
+UNSUPPORTED = "Only CSV, TSV, Parquet and Excel (.xlsx, .xlsm) can be imported."
 PART_BYTES = 4 * 1024 * 1024
 SEPARATORS = {".csv": ",", ".tsv": "\t"}
-FORMATS = {*SEPARATORS, ".parquet"}
+FORMATS = {*SEPARATORS, *SUFFIXES, ".parquet"}
 
 
 class ImportParameters(Contract):
-    """Which local file to import."""
+    """Which local file to import, and which sheet if a workbook has several."""
 
     path: Path
+    sheet: str | None = None
+
+
+class WorkbookParameters(Contract):
+    """Which Excel file to look into."""
+
+    path: Path
+
+
+class SheetInfo(Contract):
+    """A sheet that can be imported."""
+
+    name: str
+    hidden: bool
+
+
+class WorkbookData(Contract):
+    """The sheets of a workbook, in its own order."""
+
+    sheets: list[SheetInfo]
 
 
 class ImportData(Contract):
@@ -46,20 +68,41 @@ class ImportData(Contract):
 class Prepared:
     """What a worker learned about the staged files."""
 
-    sha256: str
+    source: SourceRecord
     content: Content
+    warnings: list[str]
 
 
-def scan(path: Path) -> pl.LazyFrame:
-    """Open a supported file lazily."""
-    if path.suffix == ".parquet":
-        return pl.scan_parquet(path)
-    return scan_delimited(path, SEPARATORS[path.suffix])
+@dataclass(frozen=True)
+class Opened:
+    """The rows of a file, what to call them and what the user should know."""
+
+    name: str
+    frame: pl.LazyFrame
+    warnings: list[str]
 
 
-def convert(source: Path, target: Path) -> list[ColumnInfo]:
-    """Stream a source file to Parquet with stable row identifiers."""
-    frame = scan(source)
+def open_sheet(source: Path, path: Path, sheet: str | None) -> Opened:
+    """Read a sheet, named after the workbook and itself if there are more."""
+    table = read_table(source, sheet)
+    name = path.name
+    if not table.is_only_sheet:
+        name = f"{path.stem} - {table.sheet}"
+    return Opened(name, table.frame.lazy(), table.warnings)
+
+
+def open_file(source: Path, path: Path, sheet: str | None) -> Opened:
+    """Open the copy of a supported file, lazily if its format allows it."""
+    if source.suffix in SUFFIXES:
+        return open_sheet(source, path, sheet)
+    if source.suffix == ".parquet":
+        return Opened(path.name, pl.scan_parquet(source), [])
+    frame = scan_delimited(source, SEPARATORS[source.suffix])
+    return Opened(path.name, frame, [])
+
+
+def convert(frame: pl.LazyFrame, target: Path) -> list[ColumnInfo]:
+    """Stream rows to Parquet with stable row identifiers."""
     schema = frame.collect_schema()
     if ROW_ID in schema:
         raise OperationFailedError(
@@ -73,12 +116,18 @@ def checked_suffix(path: Path) -> str:
     """Return the normalised extension of an importable file."""
     suffix = path.suffix.lower()
     if suffix not in FORMATS:
-        raise OperationFailedError(
-            ErrorCode.UNSUPPORTED_FORMAT, "Only CSV, TSV and Parquet can be imported."
-        )
+        raise OperationFailedError(ErrorCode.UNSUPPORTED_FORMAT, UNSUPPORTED)
     if not path.is_file():
         raise OperationFailedError(ErrorCode.FILE_NOT_FOUND, f"No file at {path}.")
     return suffix
+
+
+def require_workbook(suffix: str) -> None:
+    """Refuse a sheet name for a file that has no sheets."""
+    if suffix not in SUFFIXES:
+        raise OperationFailedError(
+            ErrorCode.SHEET_NOT_FOUND, "Only Excel files have sheets."
+        )
 
 
 def copy_and_hash(path: Path, copy: Path, report: Report) -> str:
@@ -105,12 +154,16 @@ def copy_source(path: Path, copy: Path, report: Report) -> str:
         ) from error
 
 
-def prepare(path: Path, copy: Path, target: Path, report: Report) -> Prepared:
+def prepare(
+    parameters: ImportParameters, copy: Path, target: Path, report: Report
+) -> Prepared:
     """Copy and convert a file. Runs in a worker and only writes staged files."""
+    path = parameters.path
     digest = copy_source(path, copy, report)
     report("Converting", None)
     try:
-        columns = convert(copy, target)
+        opened = open_file(copy, path, parameters.sheet)
+        columns = convert(opened.frame, target)
         row_count = pl.scan_parquet(target).select(pl.len()).collect().item()
     except PolarsError as error:
         raise OperationFailedError(
@@ -119,7 +172,8 @@ def prepare(path: Path, copy: Path, target: Path, report: Report) -> Prepared:
     report("Saving", None)
     flush_to_disk(copy)
     flush_to_disk(target)
-    return Prepared(digest, Content(row_count, columns))
+    source = SourceRecord(opened.name, digest)
+    return Prepared(source, Content(row_count, columns), opened.warnings)
 
 
 def import_dataset(context: ExecutionContext, parameters: ImportParameters) -> Outcome:
@@ -127,18 +181,40 @@ def import_dataset(context: ExecutionContext, parameters: ImportParameters) -> O
     dataset_id = str(uuid4())
     path = parameters.path
     suffix = checked_suffix(path)
+    if parameters.sheet is not None:
+        require_workbook(suffix)
     with context.storage.staged(dataset_id) as folder:
         copy = folder / f"source{suffix}"
         target = folder / f"{FIRST_VERSION}.parquet"
-        work = partial(prepare, path, copy, target)
+        work = partial(prepare, parameters, copy, target)
         prepared = context.jobs.run(context.request, f"Import {path.name}", work)
         row_count, columns = prepared.content.row_count, list(prepared.content.columns)
-        source = SourceRecord(path.name, prepared.sha256)
         version = VersionRecord(dataset_id, FIRST_VERSION, row_count, columns)
         with context.storage.published(dataset_id):
-            context.metadata.add_dataset(context.request, source, version)
+            context.metadata.add_dataset(context.request, prepared.source, version)
     data = ImportData(row_count=row_count, columns=columns)
-    return Outcome(data.model_dump(mode="json"), dataset_id, FIRST_VERSION)
+    return Outcome(
+        data.model_dump(mode="json"),
+        dataset_id,
+        FIRST_VERSION,
+        warnings=prepared.warnings,
+    )
+
+
+def describe_workbook(
+    _context: ExecutionContext, parameters: WorkbookParameters
+) -> Outcome:
+    """List the sheets of an Excel file, so that the user can choose."""
+    path = parameters.path
+    require_workbook(checked_suffix(path))
+    try:
+        found = list_sheets(path)
+    except OSError as error:
+        raise OperationFailedError(
+            ErrorCode.FILE_UNREADABLE, f"Cannot open {path}: {error.strerror}."
+        ) from error
+    sheets = [SheetInfo(name=sheet.name, hidden=sheet.hidden) for sheet in found]
+    return Outcome(WorkbookData(sheets=sheets).model_dump(mode="json"), None)
 
 
 IMPORT_DATASET = OperationDefinition(
@@ -147,4 +223,7 @@ IMPORT_DATASET = OperationDefinition(
     effect=EffectType.CREATE,
     parameters=ImportParameters,
     handler=import_dataset,
+)
+DESCRIBE_WORKBOOK = OperationDefinition(
+    "file.list_sheets", 1, EffectType.LIST, WorkbookParameters, describe_workbook
 )

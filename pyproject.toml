@@ -9,6 +9,7 @@ requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.170.6",
+    "fastexcel>=0.22.0",
     "numpy>=2.6.0",
     "polars>=2.2.0",
     "pydantic>=2.14.4",

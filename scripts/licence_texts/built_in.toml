@@ -45,3 +45,9 @@ name = "gstreamer-rs"
 licence = "MIT OR Apache-2.0"
 source = "https://gitlab.freedesktop.org/gstreamer/gstreamer-rs"
 holders = "Sebastian Dröge and the gstreamer-rs contributors"
+
+[[library]]
+name = "calamine"
+licence = "MIT"
+source = "https://github.com/tafia/calamine"
+holders = "Johann Tuffe"

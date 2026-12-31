@@ -10,7 +10,7 @@ import {
   useAnyPage,
   useExport,
   useExportImage,
-  useImport,
+  useOpenFile,
 } from "../engine/queries";
 import { chooseFile } from "../saveFile";
 import { usePalette } from "../theme";
@@ -20,6 +20,7 @@ import { useWorkspace } from "./store";
 import { useView } from "./view";
 
 const FORMATS = ["CSV", "TSV", "Parquet"];
+const EXTENSIONS = new Map([["Excel", ["xlsx", "xlsm"]]]);
 const IMAGES: ImageFormat[] = ["png", "svg"];
 
 type Task = (format: string) => Promise<void>;
@@ -30,22 +31,27 @@ function starter(task: Task, format: string): () => void {
   };
 }
 
+function toUpper(extension: string): string {
+  return extension.toUpperCase();
+}
+
 function useImports(): Action[] {
-  const { mutate } = useImport();
+  const openFile = useOpenFile();
   async function pick(format: string): Promise<void> {
-    const extensions = [format.toLowerCase(), format.toUpperCase()];
+    const names = EXTENSIONS.get(format) ?? [format.toLowerCase()];
+    const extensions = [...names, ...names.map(toUpper)];
     const path = await open({
       multiple: false,
       filters: [{ name: format, extensions }],
     });
     if (path !== null) {
-      mutate(path);
+      await openFile(path);
     }
   }
   function toImport(format: string): Action {
     return { label: `Import ${format}…`, run: starter(pick, format) };
   }
-  return FORMATS.map(toImport);
+  return [...FORMATS, "Excel"].map(toImport);
 }
 
 function dataExports(task: Task, disabled: boolean): Action[] {

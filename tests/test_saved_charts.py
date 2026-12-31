@@ -41,6 +41,13 @@ def names(engine: Engine, dataset: str) -> list[str]:
     return [chart.name for chart in listed(engine) if chart.dataset_id == dataset]
 
 
+def two_charts(engine: Engine, dataset: str) -> str:
+    """Save the charts A and B, and return the identifier of A."""
+    for name in ("A", "B"):
+        assert submit(engine, dataset, "save", name=name, chart=BAR).error is None
+    return listed(engine)[0].chart_id
+
+
 def test_a_chart_is_kept_with_its_filters(
     engine: Engine, table: str, tmp_path: Path
 ) -> None:
@@ -75,14 +82,23 @@ def test_names_are_unique_within_a_dataset(
 
 def test_deleting(engine: Engine, table: str, tmp_path: Path) -> None:
     """Only the chart of that dataset goes."""
-    first = submit(engine, table, "save", name="A", chart=BAR).data
-    _ = submit(engine, table, "save", name="B", chart=BAR)
-    assert first is not None
+    first = two_charts(engine, table)
     other = engine.load_id(tmp_path / "table.csv")
-    wrong = submit(engine, other, "delete", chart_id=first["chart_id"])
+    wrong = submit(engine, other, "delete", chart_id=first)
     assert error_code(wrong) is ErrorCode.CHART_NOT_FOUND
-    assert submit(engine, table, "delete", chart_id=first["chart_id"]).error is None
+    assert submit(engine, table, "delete", chart_id=first).error is None
     assert names(engine, table) == ["B"]
+
+
+def test_renaming(engine: Engine, table: str) -> None:
+    """A name stays unique, and a chart that is gone is reported."""
+    first = two_charts(engine, table)
+    taken = submit(engine, table, "rename", chart_id=first, name="B")
+    assert error_code(taken) is ErrorCode.CHART_NAME_TAKEN
+    assert submit(engine, table, "rename", chart_id=first, name=" C ").error is None
+    assert names(engine, table) == ["C", "B"]
+    gone = submit(engine, table, "rename", chart_id="gone", name="D")
+    assert error_code(gone) is ErrorCode.CHART_NOT_FOUND
 
 
 @pytest.mark.parametrize(
