@@ -6,6 +6,7 @@ from dataworkbench.operations.clean import CHANGE_TYPE, FILL_BLANKS, REMOVE_DUPL
 from dataworkbench.operations.correlate import CORRELATE
 from dataworkbench.operations.describe_cell import DESCRIBE_CELL
 from dataworkbench.operations.describe_range import DESCRIBE_RANGE
+from dataworkbench.operations.edit_cell import EDIT_CELL
 from dataworkbench.operations.export import EXPORT_IMAGE, EXPORT_ROWS
 from dataworkbench.operations.import_dataset import IMPORT_DATASET
 from dataworkbench.operations.jobs import CANCEL_JOB, LIST_JOBS
@@ -47,6 +48,7 @@ def build_registry() -> OperationRegistry:
         FILL_BLANKS,
         REMOVE_DUPLICATES,
         CHANGE_TYPE,
+        EDIT_CELL,
         HISTORY,
         UNDO,
         REDO,
