@@ -5,6 +5,9 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { createQueryClient } from "./engine/queries";
 import "./styles.css";
+import { followTheme } from "./theme";
+
+followTheme();
 
 const root = document.getElementById("root");
 if (root !== null) {

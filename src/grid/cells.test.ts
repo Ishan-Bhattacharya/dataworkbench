@@ -5,6 +5,8 @@ import { kindOf, statistic } from "../format";
 import { blocksFor, toCell, toColumns } from "./cells";
 import { toFilter } from "./FilterBar";
 
+const BLANK = { bgCell: "#ffffff" };
+
 function coversVisibleRows(): void {
   expect(blocksFor(0, 30)).toEqual([0]);
   expect(blocksFor(190, 30)).toEqual([0, 1]);
@@ -13,21 +15,26 @@ function coversVisibleRows(): void {
 test("only the blocks on screen are requested", coversVisibleRows);
 
 function tellsBlanksApart(): void {
-  expect(toCell(undefined, "Int64").kind).toBe(GridCellKind.Loading);
-  expect(toCell(null, "String")).toMatchObject({ data: "", displayData: "NULL" });
-  expect(toCell("NULL", "String")).toMatchObject({ data: "NULL" });
-  expect(toCell("", "String")).toMatchObject({ displayData: "" });
+  expect(toCell(undefined, "Int64", BLANK).kind).toBe(GridCellKind.Loading);
+  expect(toCell(null, "String", BLANK)).toMatchObject({
+    data: "",
+    displayData: "NULL",
+  });
+  expect(toCell("NULL", "String", BLANK)).toMatchObject({ data: "NULL" });
+  expect(toCell("", "String", BLANK)).toMatchObject({ displayData: "" });
 }
 test("loading, blank and empty cells look different", tellsBlanksApart);
 
 function keepsPrecision(): void {
-  const cell = toCell("9007199254740993", "Int64");
+  const cell = toCell("9007199254740993", "Int64", BLANK);
   expect(cell).toMatchObject({
     displayData: "9007199254740993",
     contentAlign: "right",
   });
-  expect(toCell(false, "Boolean")).toMatchObject({ displayData: "false" });
-  expect(toCell([1, null], "List(Int64)")).toMatchObject({ displayData: "[1,null]" });
+  expect(toCell(false, "Boolean", BLANK)).toMatchObject({ displayData: "false" });
+  expect(toCell([1, null], "List(Int64)", BLANK)).toMatchObject({
+    displayData: "[1,null]",
+  });
 }
 test("values are shown as the engine sent them", keepsPrecision);
 

@@ -1,16 +1,16 @@
 @import "tailwindcss";
 @import "@glideapps/glide-data-grid/dist/index.css";
 
-@theme {
-  --color-canvas: #0f131c;
-  --color-panel: #151a26;
-  --color-raised: #1e2433;
-  --color-line: #2a3143;
-  --color-ink: #e8eaf1;
-  --color-muted: #98a1b5;
-  --color-accent: #6d66f2;
-  --color-warn: #e8c468;
-  --color-danger: #f28b8b;
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
 }
 
 @layer base {
@@ -20,14 +20,10 @@
     height: 100%;
   }
 
-  html {
-    color-scheme: dark;
-  }
-
   body {
     overflow: hidden;
-    background: var(--color-canvas);
-    color: var(--color-ink);
+    background: var(--canvas, #0f131c);
+    color: var(--ink);
     font-size: 13px;
     user-select: none;
   }
@@ -37,7 +33,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
 
@@ -60,7 +56,68 @@
 
   .button-primary,
   .button-primary[aria-pressed="true"] {
-    @apply border-accent bg-accent text-white hover:border-white/50;
+    @apply border-accent bg-accent text-white hover:border-ink/50;
+  }
+
+  .ribbon-button {
+    @apply inline-flex min-w-14 flex-col items-center gap-1 rounded-sm px-2 py-1 text-xs whitespace-nowrap hover:bg-raised disabled:opacity-40 disabled:hover:bg-transparent;
+  }
+
+  .ribbon-button svg {
+    @apply text-muted;
+  }
+
+  .ribbon-button[aria-pressed="true"] {
+    @apply bg-accent/20;
+  }
+
+  .ribbon-button:hover:enabled svg,
+  .ribbon-button[aria-pressed="true"] svg {
+    @apply text-ink;
+  }
+
+  .icon-button {
+    @apply rounded-sm p-1.5 text-muted disabled:opacity-40;
+  }
+
+  .icon-button:hover:enabled {
+    @apply bg-raised text-ink;
+  }
+
+  .divider {
+    @apply flex items-center justify-center border-line bg-panel outline-none;
+  }
+
+  .divider-left {
+    @apply w-2 border-r;
+  }
+
+  .divider-right {
+    @apply w-2 border-l;
+  }
+
+  .divider-bottom {
+    @apply h-2 border-t;
+  }
+
+  .divider-grip {
+    @apply h-8 w-0.75 rounded-full bg-muted/50;
+  }
+
+  .divider-bottom .divider-grip {
+    @apply h-0.75 w-8;
+  }
+
+  .divider:is(
+    [data-separator="hover"],
+    [data-separator="active"],
+    [data-separator="focus"]
+  ) {
+    @apply border-accent;
+
+    .divider-grip {
+      @apply bg-accent;
+    }
   }
 
   .tab {
@@ -87,8 +144,8 @@
     appearance: none;
     padding-right: 1.75rem;
     background-image:
-      linear-gradient(45deg, transparent 50%, var(--color-muted) 50%),
-      linear-gradient(-45deg, transparent 50%, var(--color-muted) 50%);
+      linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+      linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
     background-position:
       right 0.875rem center,
       right 0.5625rem center;

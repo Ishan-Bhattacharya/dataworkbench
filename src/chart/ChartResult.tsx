@@ -5,6 +5,7 @@ import type { Mark } from "../engine/contracts";
 import type { Shown } from "../engine/queries";
 import { plural } from "../format";
 import { Notes } from "../Outcome";
+import { usePalette } from "../theme";
 import type { DrawnChart } from "../workspace/sheets";
 import { useWorkspace } from "../workspace/store";
 import { replacements, titleOf } from "./choices";
@@ -42,14 +43,15 @@ function ChosenMarks({ count }: { count: number }): ReactElement {
 function Drawn({ drawn }: { drawn: DrawnChart }): ReactElement {
   const { chart, spec } = drawn;
   const { kind, chart: choices, savedChart, pick, setPick } = useWorkspace();
+  const palette = usePalette();
   let marks = NOTHING;
   if (pick !== null && isSameDrawing(pick.drawn, drawn)) {
     ({ marks } = pick);
   }
   function build(): ReturnType<typeof toFigure> {
-    return toFigure(chart, spec, marks);
+    return toFigure(chart, spec, palette, marks);
   }
-  const figure = useMemo(build, [chart, spec, marks]);
+  const figure = useMemo(build, [chart, spec, palette, marks]);
   function toMark({ series, point }: Point): Mark {
     return { series, point, x: chart.series[series]?.x[point] ?? null };
   }

@@ -21,16 +21,21 @@ export function MovePlot({ dataset }: { dataset: DatasetSummary }): ReactElement
   }
   if (kind === "plot") {
     return (
-      <button type="button" className="button" onClick={moveDown}>
-        <PanelBottom size={15} />
+      <button type="button" className="ribbon-button" onClick={moveDown}>
+        <PanelBottom size={20} strokeWidth={1.5} />
         Move to bottom panel
       </button>
     );
   }
   const nothing = spec === null;
   return (
-    <button type="button" className="button" disabled={nothing} onClick={moveOut}>
-      <SquareArrowOutUpRight size={15} />
+    <button
+      type="button"
+      className="ribbon-button"
+      disabled={nothing}
+      onClick={moveOut}
+    >
+      <SquareArrowOutUpRight size={20} strokeWidth={1.5} />
       Move to own sheet
     </button>
   );

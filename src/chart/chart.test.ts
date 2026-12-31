@@ -11,6 +11,9 @@ import {
 } from "./choices";
 import { toFigure } from "./figure";
 import { toPicture } from "./image";
+import { PALETTES } from "../theme";
+
+const { dark, light } = PALETTES;
 
 const COLUMNS: ColumnInfo[] = [
   { name: "id", dtype: "Int64" },
@@ -86,7 +89,7 @@ const SPLIT: ChartData = {
 
 function drawsBars(): void {
   const spec = { kind: "bar", x: "r", y: "n", measure: "sum", color: "c" } as const;
-  const { data, layout } = toFigure(SPLIT, spec);
+  const { data, layout } = toFigure(SPLIT, spec, dark);
   expect(data).toMatchObject([
     {
       name: "Other",
@@ -100,7 +103,7 @@ function drawsBars(): void {
     showlegend: true,
     xaxis: { type: "category", ticktext: ["&lt;b&gt;x&lt;/b&gt;"] },
   });
-  const average = toFigure(SPLIT, { ...spec, measure: "mean" });
+  const average = toFigure(SPLIT, { ...spec, measure: "mean" }, dark);
   expect(average.layout.barmode).toBe("group");
 }
 test("bars keep exact values, group names and literal text", drawsBars);
@@ -110,11 +113,11 @@ function placesBins(): void {
   const bins = { ...series, x: [0, 10], x_end: [10, 20], y: [3, 4] };
   const chart: ChartData = { ...SPLIT, axis: "number", categories: [], series: [bins] };
   const spec = { kind: "histogram", x: "n" } as const;
-  expect(toFigure(chart, spec).data).toMatchObject([
+  expect(toFigure(chart, spec, dark).data).toMatchObject([
     { x: [5, 15], width: [10, 10], y: [3, 4] },
   ]);
   const single = { ...chart, series: [{ ...bins, x: [7], x_end: [7], y: [3] }] };
-  expect(toFigure(single, spec).data[0]).not.toHaveProperty("width");
+  expect(toFigure(single, spec, dark).data[0]).not.toHaveProperty("width");
 }
 test("histogram bars cover their intervals", placesBins);
 
@@ -125,7 +128,7 @@ function keepsLocalTime(): void {
     axis: "time",
     series: [{ group: "all", name: null, x: at, y: [1, 2], x_end: [] }],
   };
-  const { data } = toFigure(chart, { kind: "line", x: "at", measure: "count" });
+  const { data } = toFigure(chart, { kind: "line", x: "at", measure: "count" }, dark);
   expect(data).toMatchObject([{ x: ["2024-01-01T05:30:00", "2024-01-02"] }]);
 }
 test("times are drawn as the column shows them", keepsLocalTime);
@@ -133,20 +136,22 @@ test("times are drawn as the column shows them", keepsLocalTime);
 function shortensNames(): void {
   const names = ["Customer with a long name 17", "Customer with a long name 18"];
   const chart: ChartData = { ...SPLIT, categories: names, series: [] };
-  const { layout } = toFigure(chart, { kind: "bar", x: "who", measure: "count" });
+  const { layout } = toFigure(chart, { kind: "bar", x: "who", measure: "count" }, dark);
   expect(layout.xaxis?.ticktext).toEqual(["Customer … name 17", "Customer … name 18"]);
 }
 test("long names that start alike stay distinct", shortensNames);
 
 function marksPoints(): void {
   const spec = { kind: "bar", x: "r", measure: "count", color: "c" } as const;
-  const { data } = toFigure(SPLIT, spec, [{ series: 1, point: 0, x: "<b>x</b>" }]);
+  const { data } = toFigure(SPLIT, spec, dark, [
+    { series: 1, point: 0, x: "<b>x</b>" },
+  ]);
   expect(data).toMatchObject([
     { selectedpoints: [] },
     { selectedpoints: [0] },
     { selectedpoints: [] },
   ]);
-  expect(toFigure(SPLIT, spec).data[0]).not.toHaveProperty("selectedpoints");
+  expect(toFigure(SPLIT, spec, dark).data[0]).not.toHaveProperty("selectedpoints");
 }
 test("only the chosen marks stay bright", marksPoints);
 
@@ -173,8 +178,13 @@ function explainsReplacements(): void {
 test("a replaced column of a saved chart is named", explainsReplacements);
 
 function explainsPicture(): void {
-  const figure = toFigure(SPLIT, { kind: "bar", x: "r", measure: "count" });
-  const { layout } = toPicture(figure, "Rows by <r>", ["Left out 2 rows.", "a < b"]);
+  const figure = toFigure(SPLIT, { kind: "bar", x: "r", measure: "count" }, dark);
+  const { layout } = toPicture(
+    figure,
+    "Rows by <r>",
+    ["Left out 2 rows.", "a < b"],
+    dark.panel,
+  );
   expect(layout).toMatchObject({
     paper_bgcolor: "#151a26",
     title: {
@@ -184,3 +194,13 @@ function explainsPicture(): void {
   });
 }
 test("a picture carries its title and notes", explainsPicture);
+
+function usesTheme(): void {
+  const spec = { kind: "bar", x: "r", measure: "count" } as const;
+  const { layout, data } = toFigure(SPLIT, { ...spec, color: "c" }, light);
+  expect(layout.font?.color).toBe(light.muted);
+  expect(data[0]).toMatchObject({ marker: { color: light.series[0] } });
+  const picture = toPicture({ layout, data }, "Rows", [], light.panel);
+  expect(picture.layout.paper_bgcolor).toBe(light.panel);
+}
+test("a plot and its picture use the colours of the theme", usesTheme);

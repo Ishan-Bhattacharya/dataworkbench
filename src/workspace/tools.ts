@@ -8,16 +8,20 @@ import {
   Filter,
   FlaskConical,
   Grid3x3,
+  Monitor,
+  Moon,
   PaintBucket,
   Rows3,
   Save,
   Sheet,
+  Sun,
   ArrowUpDown,
   Type,
   type LucideIcon,
 } from "lucide-react";
 
 import type { ChartKind } from "../engine/contracts";
+import type { ThemeChoice } from "../theme";
 import type { Tool } from "./sheets";
 import type { RibbonTab } from "./store";
 
@@ -34,9 +38,16 @@ export const TABS: { value: RibbonTab; label: string }[] = [
   { value: "data", label: "Data" },
   { value: "plot", label: "Plot" },
   { value: "transform", label: "Transform" },
+  { value: "settings", label: "Settings" },
 ];
 
-export const RIBBONS: Record<RibbonTab, ToolGroup[]> = {
+export const THEMES: { value: ThemeChoice; label: string; Icon: LucideIcon }[] = [
+  { value: "dark", label: "Dark", Icon: Moon },
+  { value: "light", label: "Light", Icon: Sun },
+  { value: "system", label: "Match system", Icon: Monitor },
+];
+
+export const RIBBONS: Record<Exclude<RibbonTab, "settings">, ToolGroup[]> = {
   data: [
     {
       name: "View",

@@ -3,6 +3,7 @@ import {
   GridColumnIcon,
   type GridCell,
   type GridColumn,
+  type Theme,
 } from "@glideapps/glide-data-grid";
 
 import { BLOCK_ROWS } from "../engine/queries";
@@ -10,7 +11,6 @@ import type { ColumnInfo, Json, SortKey } from "../engine/contracts";
 import { cellText, kindOf, type Kind } from "../format";
 
 const DEFAULT_WIDTH = 150;
-const BLANK = { bgCell: "#2c2717", textDark: "#e8c468" };
 const ICONS: Record<Kind, GridColumnIcon> = {
   number: GridColumnIcon.HeaderNumber,
   text: GridColumnIcon.HeaderString,
@@ -19,7 +19,11 @@ const ICONS: Record<Kind, GridColumnIcon> = {
   other: GridColumnIcon.HeaderCode,
 };
 
-export function toCell(value: Json | undefined, dtype: string): GridCell {
+export function toCell(
+  value: Json | undefined,
+  dtype: string,
+  blank: Partial<Theme>,
+): GridCell {
   if (value === undefined) {
     return { kind: GridCellKind.Loading, allowOverlay: false };
   }
@@ -29,7 +33,7 @@ export function toCell(value: Json | undefined, dtype: string): GridCell {
       data: "",
       displayData: "NULL",
       allowOverlay: false,
-      themeOverride: BLANK,
+      themeOverride: blank,
     };
   }
   const text = cellText(value);

@@ -21,9 +21,11 @@ import {
   type View,
 } from "../engine/queries";
 import { plural } from "../format";
+import { usePalette } from "../theme";
 import { sheetOf } from "../workspace/sheets";
 import { useWorkspace } from "../workspace/store";
 import { blocksFor, toCell, toColumns } from "./cells";
+import { toGridTheme } from "./gridTheme";
 import { nextScroll, ROW_HEIGHT } from "./scroll";
 import { isSelected } from "./selection";
 import { SelectedRows } from "./SelectedRows";
@@ -33,33 +35,13 @@ const NOTHING: GridSelection = {
   columns: CompactSelection.empty(),
   rows: CompactSelection.empty(),
 };
-const THEME: Partial<Theme> = {
-  accentColor: "#6d66f2",
-  accentLight: "#6d66f226",
-  textDark: "#e8eaf1",
-  textMedium: "#98a1b5",
-  textLight: "#6b7488",
-  textHeader: "#c9cede",
-  textHeaderSelected: "#ffffff",
-  bgIconHeader: "#98a1b5",
-  fgIconHeader: "#151a26",
-  bgCell: "#151a26",
-  bgCellMedium: "#1a2030",
-  bgHeader: "#1e2433",
-  bgHeaderHasFocus: "#272e40",
-  bgHeaderHovered: "#272e40",
-  borderColor: "#2a3143",
-  horizontalBorderColor: "#232a3a",
-  fontFamily: "Inter, system-ui, sans-serif",
-};
-
-const HIGHLIGHT: Partial<Theme> = { bgCell: "#37346b", bgCellMedium: "#37346b" };
 
 function pickedColumn(selection: GridSelection): number | undefined {
   return selection.columns.first() ?? selection.current?.cell[0];
 }
 
 export function DataGrid({ view }: { view: View }): ReactElement {
+  const { base, blank, highlight: highlighted } = toGridTheme(usePalette());
   const { selectColumn, pick, sheet, grid } = useWorkspace();
   let current = pick;
   if (pick?.drawn.target.version !== view.target.version) {
@@ -120,11 +102,11 @@ export function DataGrid({ view }: { view: View }): ReactElement {
     return page?.rows[row % BLOCK_ROWS]?.[column];
   }
   function getCell(item: Item): GridCell {
-    return toCell(valueAt(item), columns[item[0]]?.dtype ?? "");
+    return toCell(valueAt(item), columns[item[0]]?.dtype ?? "", blank);
   }
   function highlight(row: number): Partial<Theme> | undefined {
     if (chosen !== null && isSelected(chosen, row)) {
-      return HIGHLIGHT;
+      return highlighted;
     }
     return undefined;
   }
@@ -192,7 +174,7 @@ export function DataGrid({ view }: { view: View }): ReactElement {
           rowHeight={ROW_HEIGHT}
           width="100%"
           height="100%"
-          theme={THEME}
+          theme={base}
           columns={toColumns(columns, view.sort, widths)}
           rows={matching}
           getCellContent={getCell}

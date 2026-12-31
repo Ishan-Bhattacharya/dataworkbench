@@ -1,11 +1,13 @@
 import { X } from "lucide-react";
 import type { ReactElement } from "react";
-import { Group, Panel, Separator } from "react-resizable-panels";
+import { Group, Panel } from "react-resizable-panels";
 
+import { Divider, GRAB_AREA } from "./Divider";
 import { describeError } from "./engine/client";
 import type { DatasetSummary } from "./engine/contracts";
 import { useDatasets } from "./engine/queries";
 import { JobStrip } from "./jobs/JobStrip";
+import { layoutFor, NORMAL_SIZES, saveLayout } from "./panelSizes";
 import { BottomPanel } from "./workspace/BottomPanel";
 import { DatasetView } from "./workspace/DatasetView";
 import { Inspector } from "./workspace/Inspector";
@@ -96,14 +98,16 @@ function Workspace({ datasets }: { datasets: DatasetSummary[] }): ReactElement {
       detail="Import a file from the File menu, or choose data on the left. Your files stay on this computer."
     />
   );
+  let across = layoutFor("middle", ["left"]);
   let right: ReactElement | null = null;
   let bottom: ReactElement | null = null;
   if (dataset !== undefined) {
     main = <DatasetView key={sheet} dataset={dataset} />;
+    across = layoutFor("middle", ["left", "right"]);
     right = (
       <>
-        <Separator className="w-px bg-line" />
-        <Panel id="right" defaultSize="22" minSize="15">
+        <Divider label="Resize right bar" side="right" />
+        <Panel id="right" defaultSize={NORMAL_SIZES.right} minSize="15">
           <aside aria-label="Inspector" className="h-full bg-panel">
             <Inspector key={sheet} dataset={dataset} />
           </aside>
@@ -117,13 +121,14 @@ function Workspace({ datasets }: { datasets: DatasetSummary[] }): ReactElement {
   if (dataset !== undefined && kind === "data" && bottomOpen) {
     bottom = (
       <>
-        <Separator className="h-px bg-line" />
-        <Panel id="bottom" defaultSize="35" minSize="15">
+        <Divider label="Resize bottom panel" side="bottom" />
+        <Panel id="bottom" defaultSize={NORMAL_SIZES.bottom} minSize="15">
           <BottomPanel key={sheet} dataset={dataset} />
         </Panel>
       </>
     );
   }
+  const down = layoutFor("top", ["bottom"]);
   let ribbon: ReactElement | null = null;
   if (ribbonOpen) {
     ribbon = <Ribbon dataset={dataset} />;
@@ -133,13 +138,25 @@ function Workspace({ datasets }: { datasets: DatasetSummary[] }): ReactElement {
       <TabRow dataset={dataset} />
       {ribbon}
       <Banners />
-      <Group orientation="vertical" className="min-h-0 flex-1">
+      <Group
+        orientation="vertical"
+        className="min-h-0 flex-1"
+        defaultLayout={down}
+        onLayoutChanged={saveLayout}
+        resizeTargetMinimumSize={GRAB_AREA}
+      >
         <Panel id="top" minSize="25">
-          <Group orientation="horizontal" className="h-full">
-            <Panel id="left" defaultSize="16" minSize="10">
+          <Group
+            orientation="horizontal"
+            className="h-full"
+            defaultLayout={across}
+            onLayoutChanged={saveLayout}
+            resizeTargetMinimumSize={GRAB_AREA}
+          >
+            <Panel id="left" defaultSize={NORMAL_SIZES.left} minSize="10">
               <Sidebar datasets={datasets} />
             </Panel>
-            <Separator className="w-px bg-line" />
+            <Divider label="Resize left bar" side="left" />
             <Panel id="middle" minSize="35">
               <div className="flex h-full flex-col">
                 <SheetTabs datasets={datasets} />

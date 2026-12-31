@@ -8,6 +8,7 @@ import type {
   Mark,
 } from "../engine/contracts";
 import { cellText, statistic } from "../format";
+import type { Palette } from "../theme";
 import { valueLabel } from "./choices";
 
 export interface Figure {
@@ -15,21 +16,6 @@ export interface Figure {
   layout: Partial<Layout>;
 }
 
-const INK = "#e8eaf1";
-const MUTED = "#98a1b5";
-const LINE = "#2a3143";
-export const PANEL = "#151a26";
-const SINGLE = "#6d66f2";
-const COLORS = [
-  "#338ced",
-  "#e76624",
-  "#00a888",
-  "#d28e05",
-  "#e24d8b",
-  "#0aac23",
-  "#9887ef",
-  "#eb6263",
-];
 const SYMBOLS = [
   "circle",
   "square",
@@ -73,14 +59,18 @@ function groupName({ group, name }: ChartSeries): string {
   return short(name);
 }
 
-function colorOf({ group }: ChartSeries, index: number): string {
+function colorOf(
+  { group }: ChartSeries,
+  index: number,
+  { accent, muted, series }: Palette,
+): string {
   if (group === "all") {
-    return SINGLE;
+    return accent;
   }
   if (group === "other") {
-    return MUTED;
+    return muted;
   }
-  return COLORS[index % COLORS.length] ?? SINGLE;
+  return series[index % series.length] ?? accent;
 }
 
 function wallClock(value: Json): string {
@@ -127,15 +117,16 @@ function toTrace(
   index: number,
   { axis }: ChartData,
   spec: ChartSpec,
+  palette: Palette,
 ): Data {
-  const color = colorOf(series, index);
+  const color = colorOf(series, index, palette);
   const base = {
     name: groupName(series),
     y: series.y.map(Number),
     hovertext: hoverTexts(series, spec),
     hoverinfo: "text" as const,
   };
-  const edge = { color: PANEL, width: 1 };
+  const edge = { color: palette.panel, width: 1 };
   if (spec.kind === "histogram") {
     return { ...base, ...bins(series), type: "bar", marker: { color, line: edge } };
   }
@@ -185,10 +176,12 @@ function pointOf({ point }: Mark): number {
 export function toFigure(
   chart: ChartData,
   spec: ChartSpec,
+  palette: Palette,
   marks: Mark[] = [],
 ): Figure {
+  const { panel, line, ink, muted } = palette;
   function draw(series: ChartSeries, index: number): Data {
-    const trace = toTrace(series, index, chart, spec);
+    const trace = toTrace(series, index, chart, spec, palette);
     if (marks.length === 0) {
       return trace;
     }
@@ -199,9 +192,9 @@ export function toFigure(
   }
   const shared = {
     automargin: true,
-    gridcolor: LINE,
-    linecolor: LINE,
-    zerolinecolor: LINE,
+    gridcolor: line,
+    linecolor: line,
+    zerolinecolor: line,
   };
   let barmode: "relative" | "group" = "group";
   if (ADDITIVE.has(spec.measure ?? "count")) {
@@ -227,8 +220,9 @@ export function toFigure(
       selectionrevision: JSON.stringify(marks),
       paper_bgcolor: "transparent",
       plot_bgcolor: "transparent",
-      font: { family: "ui-sans-serif, system-ui, sans-serif", size: 12, color: MUTED },
-      hoverlabel: { bgcolor: PANEL, bordercolor: LINE, font: { color: INK } },
+      font: { family: "ui-sans-serif, system-ui, sans-serif", size: 12, color: muted },
+      hoverlabel: { bgcolor: panel, bordercolor: line, font: { color: ink } },
+      modebar: { bgcolor: "transparent", color: muted, activecolor: ink },
       margin: { t: 32, r: 8, b: 40, l: 48 },
       showlegend: spec.color !== undefined,
       legend: { title: { text: escapeHtml(spec.color ?? "") } },

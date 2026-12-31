@@ -1,9 +1,48 @@
+import type { LucideIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import type { DatasetSummary } from "../engine/contracts";
+import { useTheme } from "../theme";
 import { MovePlot } from "./MovePlot";
 import { useWorkspace } from "./store";
-import { RIBBONS, TABS, type RibbonTool, type ToolGroup } from "./tools";
+import { RIBBONS, TABS, THEMES, type RibbonTool, type ToolGroup } from "./tools";
+
+function RibbonButton({
+  label,
+  Icon,
+  active,
+  onClick,
+}: {
+  label: string;
+  Icon: LucideIcon;
+  active: boolean;
+  onClick: () => void;
+}): ReactElement {
+  return (
+    <button
+      type="button"
+      className="ribbon-button"
+      aria-pressed={active}
+      onClick={onClick}
+    >
+      <Icon size={20} strokeWidth={1.5} />
+      {label}
+    </button>
+  );
+}
+
+function ThemeButton({ value, label, Icon }: (typeof THEMES)[number]): ReactElement {
+  const { choice, choose } = useTheme();
+  const active = choice === value;
+  function pick(): void {
+    choose(value);
+  }
+  return <RibbonButton label={label} Icon={Icon} active={active} onClick={pick} />;
+}
+
+function toThemeButton(theme: (typeof THEMES)[number]): ReactElement {
+  return <ThemeButton key={theme.value} {...theme} />;
+}
 
 function ToolButton({ item }: { item: RibbonTool }): ReactElement {
   const { tool, chart, chooseTool, choosePlot } = useWorkspace();
@@ -21,12 +60,7 @@ function ToolButton({ item }: { item: RibbonTool }): ReactElement {
     }
     chooseTool(item.tool);
   }
-  return (
-    <button type="button" className="button" aria-pressed={active} onClick={choose}>
-      <Icon size={15} />
-      {label}
-    </button>
-  );
+  return <RibbonButton label={label} Icon={Icon} active={active} onClick={choose} />;
 }
 
 function toButton(item: RibbonTool): ReactElement {
@@ -44,9 +78,9 @@ function Group({
     <div
       role="group"
       aria-label={name}
-      className="space-y-1 border-r border-line px-3 text-center last:border-r-0"
+      className="space-y-0.5 border-r border-line px-2 text-center last:border-r-0"
     >
-      <div className="flex gap-1.5">{children}</div>
+      <div className="flex gap-0.5">{children}</div>
       <p className="text-xs text-muted">{name}</p>
     </div>
   );
@@ -70,8 +104,10 @@ export function Ribbon({
     return value === ribbon;
   }
   const label = TABS.find(isOpen)?.label;
-  let content = <p className="px-3 text-muted">Open data to use these tools.</p>;
-  if (dataset !== undefined) {
+  let content = <p className="px-3 py-1 text-muted">Open data to use these tools.</p>;
+  if (ribbon === "settings") {
+    content = <Group name="Colour theme">{THEMES.map(toThemeButton)}</Group>;
+  } else if (dataset !== undefined) {
     let place: ReactElement | null = null;
     if (ribbon === "plot") {
       place = (
@@ -91,7 +127,7 @@ export function Ribbon({
     <div
       role="tabpanel"
       aria-label={label}
-      className="flex flex-wrap items-center gap-y-2 border-b border-line bg-panel py-2"
+      className="flex flex-wrap items-center gap-y-2 border-b border-line bg-panel py-1"
     >
       {content}
     </div>

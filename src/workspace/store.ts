@@ -36,7 +36,7 @@ import {
   type Tool,
 } from "./sheets";
 
-export type RibbonTab = "data" | "plot" | "transform";
+export type RibbonTab = "data" | "plot" | "transform" | "settings";
 
 const RESULTS: Partial<Record<Tool, Result>> = {
   chart: "chart",

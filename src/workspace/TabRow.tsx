@@ -29,13 +29,13 @@ function IconButton({
   return (
     <button
       type="button"
-      className="button"
+      className="icon-button"
       aria-label={label}
       title={label}
       disabled={disabled}
       onClick={onClick}
     >
-      <Icon size={15} />
+      <Icon size={16} strokeWidth={1.5} />
     </button>
   );
 }
@@ -123,7 +123,7 @@ export function TabRow({
       <div role="tablist" aria-label="Ribbon" className="flex">
         {TABS.map(toTab)}
       </div>
-      <div className="ml-auto flex gap-1.5 py-1">
+      <div className="ml-auto flex gap-0.5 py-1">
         {history}
         <RibbonButton />
         {bottom}

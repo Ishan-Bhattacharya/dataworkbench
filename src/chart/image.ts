@@ -1,5 +1,5 @@
 import { chooseFile, type Destination } from "../saveFile";
-import { escapeHtml, PANEL, type Figure } from "./figure";
+import { escapeHtml, type Figure } from "./figure";
 
 export type ImageFormat = "png" | "svg";
 
@@ -16,14 +16,15 @@ export function toPicture(
   { data, layout }: Figure,
   title: string,
   notes: string[],
+  background: string,
 ): Figure {
   return {
     data,
     layout: {
       ...layout,
       ...SIZE,
-      paper_bgcolor: PANEL,
-      plot_bgcolor: PANEL,
+      paper_bgcolor: background,
+      plot_bgcolor: background,
       margin: { ...layout.margin, t: TITLE_HEIGHT + NOTE_HEIGHT * notes.length, r: 24 },
       title: {
         text: escapeHtml(title),

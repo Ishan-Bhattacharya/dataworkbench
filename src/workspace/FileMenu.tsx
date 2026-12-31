@@ -13,6 +13,7 @@ import {
   useImport,
 } from "../engine/queries";
 import { chooseFile } from "../saveFile";
+import { usePalette } from "../theme";
 import { Menu, type Action } from "./Menu";
 import { baseName } from "./names";
 import { useWorkspace } from "./store";
@@ -86,6 +87,7 @@ function DataMenu({
 }): ReactElement {
   const { kind, result, bottomOpen } = useWorkspace();
   const [filtered, setFiltered] = useState(true);
+  const palette = usePalette();
   const imports = useImports();
   const view = useView(dataset);
   const { data } = useAnyPage(view);
@@ -111,7 +113,7 @@ function DataMenu({
     if (drawn === undefined) {
       return;
     }
-    const image = await imageOf(drawn, format);
+    const image = await imageOf(drawn, format, palette);
     if (image !== null) {
       writeImage(image);
     }

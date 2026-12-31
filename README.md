@@ -1,6 +1,6 @@
 # DataWorkbench AI
 
-A local-first desktop IDE for structured data analysis. This is early work. The desktop app imports CSV, TSV and Parquet files, shows them in a grid, filters and sorts rows, profiles columns, draws charts, exports data and chart images, and fills blanks, removes duplicates or changes types with a preview and undo. Data and plots each open on their own sheet, saved plots and saved copies of filtered rows are listed on the left, and File opens imports and exports; the Data, Plot and Transform tabs hold the other tools, with settings on the right and results at the bottom. Imports and previews run in the background and can be cancelled. Pipelines and the AI copilot do not exist yet.
+A local-first desktop IDE for structured data analysis. This is early work. The desktop app imports CSV, TSV and Parquet files, shows them in a grid, filters and sorts rows, profiles columns, draws charts, exports data and chart images, and fills blanks, removes duplicates or changes types with a preview and undo. Data and plots each open on their own sheet, saved plots and saved copies of filtered rows are listed on the left, and File opens imports and exports; the Data, Plot and Transform tabs hold the other tools, with settings on the right and results at the bottom. The Settings tab switches between a dark and a light theme. Imports and previews run in the background and can be cancelled. Pipelines and the AI copilot do not exist yet.
 
 ## Install
 

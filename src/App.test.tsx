@@ -19,6 +19,7 @@ import {
   useSelection,
   type View,
 } from "./engine/queries";
+import { useTheme } from "./theme";
 import { EMPTY, useWorkspace } from "./workspace/store";
 
 function GridStub({ view }: { view: View }): string {
@@ -63,6 +64,8 @@ function start(): void {
   engine = new FakeEngine();
   engine.install();
   useWorkspace.setState(EMPTY);
+  useTheme.setState({ choice: "dark" });
+  localStorage.clear();
 }
 
 function stop(): void {
@@ -1481,3 +1484,37 @@ async function keepsReplacedPlot(): Promise<void> {
   expect(sheetNames()).toEqual(["orders.csv", "Bar: region"]);
 }
 test("a plot moved down does not discard the one it replaces", keepsReplacedPlot);
+
+async function choosesTheme(): Promise<void> {
+  engine.imported = false;
+  show();
+  await pressTab("Settings");
+  const dark = await screen.findByRole("button", { name: "Dark" });
+  expect(dark.getAttribute("aria-pressed")).toBe("true");
+  await press("Light");
+  expect(dark.getAttribute("aria-pressed")).toBe("false");
+  expect(useTheme.getState().choice).toBe("light");
+  screen.getByRole("button", { name: "Match system" });
+}
+test("the theme can be changed without any data", choosesTheme);
+
+async function keepsFormInSettings(): Promise<void> {
+  await openOrders();
+  await clean("Fill blanks");
+  await screen.findByRole("button", { name: "Preview" });
+  await pressTab("Settings");
+  await press("Light");
+  screen.getByRole("button", { name: "Preview" });
+  await screen.findByText("grid");
+}
+test("changing the theme keeps the open form", keepsFormInSettings);
+
+async function offersDividers(): Promise<void> {
+  await openOrders();
+  screen.getByRole("separator", { name: "Resize left bar" });
+  screen.getByRole("separator", { name: "Resize right bar" });
+  screen.getByRole("separator", { name: "Resize bottom panel" });
+  await press("Hide bottom panel");
+  expect(screen.queryByRole("separator", { name: "Resize bottom panel" })).toBeNull();
+}
+test("the bars and the bottom panel each have a divider to drag", offersDividers);
