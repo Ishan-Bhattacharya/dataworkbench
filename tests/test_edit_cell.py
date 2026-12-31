@@ -267,3 +267,13 @@ def test_an_edit_never_changes_the_column_type(
     after = engine.interconnect.submit(request).data
     assert after is not None
     assert after["columns"] == [item.model_dump() for item in before]
+
+
+def test_refuses_to_blank_a_type_that_cannot_be_edited(
+    engine: Engine, tmp_path: Path
+) -> None:
+    """A list cell stays as it is."""
+    dataset_id = engine.load_table(tmp_path, pl.DataFrame({"many": [[1, 2]]}))
+    request = edit_request(engine, dataset_id, Typed("many", 0, None))
+    result = engine.interconnect.submit(request)
+    assert error_code(result) is ErrorCode.INVALID_PARAMETERS

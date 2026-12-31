@@ -125,35 +125,39 @@ READERS: Mapping[object, Callable[[pl.DataType, str], pl.Series]] = {
 }
 
 
-def reader_of(dtype: pl.DataType) -> Callable[[pl.DataType, str], pl.Series] | None:
-    """Pick how to read text for a column type."""
+def reader_of(dtype: pl.DataType) -> Callable[[pl.DataType, str], pl.Series]:
+    """Pick how to read text for a column type, or fail if it cannot be edited."""
     if dtype.is_integer():
         return read_integer
     if dtype.is_float():
         return read_float
-    return READERS.get(dtype.base_type())
+    reader = READERS.get(dtype.base_type())
+    if reader is None:
+        raise OperationFailedError(
+            ErrorCode.INVALID_PARAMETERS, f"A {dtype} column cannot be edited."
+        )
+    return reader
 
 
 def read_value(dtype: pl.DataType, text: str) -> pl.Series:
     """Read typed text as one cell of a column's type."""
     reader = reader_of(dtype)
-    refused = OperationFailedError(
-        ErrorCode.INVALID_PARAMETERS,
-        f'"{text}" cannot be stored in a {dtype} column.',
-    )
-    if reader is None:
-        raise refused
+    typed = text
     if not isinstance(dtype, TEXT_TYPES):
-        text = text.strip()
+        typed = text.strip()
     try:
-        return reader(dtype, text)
+        return reader(dtype, typed)
     except (TypeError, ValueError, InvalidOperation, PolarsError) as error:
-        raise refused from error
+        raise OperationFailedError(
+            ErrorCode.INVALID_PARAMETERS,
+            f'"{text}" cannot be stored in a {dtype} column.',
+        ) from error
 
 
 def edit_cell(frame: pl.LazyFrame, parameters: EditCellParameters) -> Change:
     """Change one cell of the row with the given identifier."""
     dtype = column_type(frame, parameters.column)
+    _ = reader_of(dtype)
     value = pl.lit(None, dtype=dtype)
     if parameters.value is not None:
         value = pl.lit(read_value(dtype, parameters.value)).first()

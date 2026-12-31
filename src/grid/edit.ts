@@ -2,7 +2,7 @@ import type { GridSelection, Item } from "@glideapps/glide-data-grid";
 
 import type { ColumnInfo, Json, PageData } from "../engine/contracts";
 import { BLOCK_ROWS } from "../engine/queries";
-import { cellText } from "../format";
+import { cellText, kindOf } from "../format";
 
 export interface CellEdit {
   rowId: number;
@@ -27,14 +27,29 @@ export function editAt(
   const index = row % BLOCK_ROWS;
   const rowId = page?.row_ids[index];
   const before = page?.rows[index]?.[at];
-  const column = columns[at]?.name;
+  const column = columns[at];
   if (rowId === undefined || before === undefined || column === undefined) {
     return null;
   }
-  if (text === shownText(before)) {
+  if (kindOf(column.dtype) === "other" || text === shownText(before)) {
     return null;
   }
-  return { rowId, column, value: text || null };
+  return { rowId, column: column.name, value: text || null };
+}
+
+export function cellAt(
+  loaded: Map<number, PageData>,
+  columns: ColumnInfo[],
+  [at, row]: Item,
+  pending: CellEdit | null,
+): Json | undefined {
+  const page = loaded.get(Math.floor(row / BLOCK_ROWS));
+  const index = row % BLOCK_ROWS;
+  const saving = pending !== null && page?.row_ids[index] === pending.rowId;
+  if (saving && columns[at]?.name === pending.column) {
+    return pending.value;
+  }
+  return page?.rows[index]?.[at];
 }
 
 export function clearedItem({ current, columns, rows }: GridSelection): Item | null {

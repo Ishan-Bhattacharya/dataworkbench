@@ -1,6 +1,8 @@
 import {
   DataEditor,
+  GridCellKind,
   type GridCell,
+  type EditableGridCell,
   type GridColumn,
   type GridSelection,
   type Item,
@@ -11,23 +13,19 @@ import { useQueries } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { describeError } from "../engine/client";
-import type { Json, PageData } from "../engine/contracts";
-import {
-  BLOCK_ROWS,
-  pageOptions,
-  useFirstPage,
-  useSelection,
-  type View,
-} from "../engine/queries";
+import type { PageData } from "../engine/contracts";
+import { pageOptions, useFirstPage, useSelection, type View } from "../engine/queries";
 import { plural } from "../format";
 import { usePalette } from "../theme";
 import { sheetOf } from "../workspace/sheets";
 import { useWorkspace } from "../workspace/store";
 import { blocksFor, toCell, toColumns } from "./cells";
+import { cellAt, clearedItem, editAt } from "./edit";
 import { toGridTheme } from "./gridTheme";
 import { nextScroll, ROW_HEIGHT } from "./scroll";
 import { gridSelection, isSelected, NOTHING, rangeOf } from "./selection";
 import { SelectedRows } from "./SelectedRows";
+import { useEdit } from "./useEdit";
 
 const SETTLE_MS = 50;
 
@@ -43,6 +41,7 @@ export function DataGrid({ view }: { view: View }): ReactElement {
   const visible = useRef({ y: 0, height: 0, scrollTop: 0 });
   const sought = useRef<number | null>(null);
   const first = useFirstPage(view);
+  const { save, pending } = useEdit(view);
   const [blocks, setBlocks] = useState([0]);
   const [widths, setWidths] = useState(grid.widths);
   const place = useRef(grid);
@@ -88,12 +87,27 @@ export function DataGrid({ view }: { view: View }): ReactElement {
   }
   const { columns, matching_rows: matching, total_rows: total } = first.data;
 
-  function valueAt([column, row]: Item): Json | undefined {
-    const page = loaded.get(Math.floor(row / BLOCK_ROWS));
-    return page?.rows[row % BLOCK_ROWS]?.[column];
-  }
   function getCell(item: Item): GridCell {
-    return toCell(valueAt(item), columns[item[0]]?.dtype ?? "", blank);
+    const value = cellAt(loaded, columns, item, pending);
+    return toCell(value, columns[item[0]]?.dtype ?? "", blank);
+  }
+  function write(item: Item, text: string): void {
+    const edit = editAt(loaded, columns, item, text);
+    if (edit !== null) {
+      save(edit, blocks);
+    }
+  }
+  function edited(item: Item, typed: EditableGridCell): void {
+    if (typed.kind === GridCellKind.Text) {
+      write(item, typed.data);
+    }
+  }
+  function cleared(chosenCells: GridSelection): boolean {
+    const item = clearedItem(chosenCells);
+    if (item !== null) {
+      write(item, "");
+    }
+    return false;
   }
   function highlight(row: number): Partial<Theme> | undefined {
     if (chosen !== null && isSelected(chosen, row)) {
@@ -186,6 +200,8 @@ export function DataGrid({ view }: { view: View }): ReactElement {
           rangeSelect="rect"
           gridSelection={shown}
           onGridSelectionChange={select}
+          onCellEdited={edited}
+          onDelete={cleared}
           onVisibleRegionChanged={scrolled}
           onColumnResize={resized}
           smoothScrollX

@@ -2,7 +2,7 @@ import { CompactSelection, type GridSelection } from "@glideapps/glide-data-grid
 import { expect, test } from "vitest";
 
 import type { PageData } from "../engine/contracts";
-import { clearedItem, editAt } from "./edit";
+import { cellAt, clearedItem, editAt } from "./edit";
 import { NOTHING } from "./selection";
 
 const COLUMNS = [
@@ -66,3 +66,21 @@ function clearsOneCellOnly(): void {
   expect(clearedItem(NOTHING)).toBeNull();
 }
 test("delete clears one cell and never a range", clearsOneCellOnly);
+
+function leavesOtherTypesAlone(): void {
+  const columns = [{ name: "tags", dtype: "List(String)" }];
+  const rows = [[["a"]]];
+  const page = { ...PAGE, columns, row_ids: [3], rows };
+  expect(editAt(new Map([[0, page]]), columns, [0, 0], "")).toBeNull();
+}
+test("a cell of another type is never blanked", leavesOtherTypesAlone);
+
+function showsWhatIsSaving(): void {
+  const pending = { rowId: 7, column: "region", value: "West" };
+  expect(cellAt(LOADED, COLUMNS, [1, 1], pending)).toBe("West");
+  expect(cellAt(LOADED, COLUMNS, [1, 0], pending)).toBe("East");
+  expect(cellAt(LOADED, COLUMNS, [0, 1], pending)).toBeNull();
+  expect(cellAt(LOADED, COLUMNS, [1, 1], null)).toBe("North");
+  expect(cellAt(LOADED, COLUMNS, [1, 200], pending)).toBeUndefined();
+}
+test("the cell being saved shows its new text", showsWhatIsSaving);
