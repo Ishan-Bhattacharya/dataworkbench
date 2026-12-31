@@ -139,7 +139,7 @@ def test_a_header_without_rows_is_an_empty_dataset(
         ("binary.csv", b"a,b\n\xff\xfe,1\n", ErrorCode.FILE_MALFORMED),
         ("broken.parquet", b"nope", ErrorCode.FILE_MALFORMED),
         ("reserved.csv", b"__row_id,a\n1,2\n", ErrorCode.RESERVED_COLUMN),
-        ("sheet.xlsx", b"", ErrorCode.UNSUPPORTED_FORMAT),
+        ("sheet.xls", b"", ErrorCode.UNSUPPORTED_FORMAT),
     ],
 )
 def test_rejected_files_leave_nothing_behind(

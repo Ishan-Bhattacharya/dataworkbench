@@ -9,9 +9,11 @@ import type {
   JobInfo,
   OperationId,
   Parameters,
+  DatasetSummary,
   ProfileData,
   RangeData,
   SavedChart,
+  SheetInfo,
   SummaryData,
 } from "./contracts";
 
@@ -183,6 +185,8 @@ export class FakeEngine {
   saveAs: string | null = "/out/orders.csv";
   saved: SavedChart[] = [];
   readonly copies: string[] = [];
+  readonly names = new Map<string, string>();
+  readonly deleted = new Set<string>();
   version = 1;
   chart = CHART;
   cell = CELL;
@@ -190,6 +194,7 @@ export class FakeEngine {
   finding = FINDING;
   readonly notes = new Map<OperationId, string[]>();
   imported = true;
+  sheets: SheetInfo[] = [{ name: "Q1", hidden: false }];
   readonly asked: unknown[] = [];
   readonly held = new Set<OperationId>();
   private readonly working = new Map<string, { job: JobInfo; finish: Finish }>();
@@ -312,6 +317,22 @@ export class FakeEngine {
       this.copies.push(String(call.parameters["name"]));
       return { dataset_id: `d${(this.copies.length + 1).toString()}` };
     }
+    if (call.operationId === "dataset.rename") {
+      this.names.set(call.datasetId ?? "", String(call.parameters["name"]));
+    }
+    if (call.operationId === "dataset.delete") {
+      this.deleted.add(call.datasetId ?? "");
+    }
+    if (call.operationId === "chart.rename") {
+      const name = String(call.parameters["name"]);
+      this.saved = this.saved.map(rename);
+      function rename(saved: SavedChart): SavedChart {
+        if (isKept(saved)) {
+          return saved;
+        }
+        return { ...saved, name };
+      }
+    }
     if (call.operationId === "chart.delete") {
       this.saved = this.saved.filter(isKept);
     }
@@ -322,6 +343,7 @@ export class FakeEngine {
     const { operationId } = call;
     const simple: Partial<Record<OperationId, object>> = {
       "dataset.export": { row_count: 1234 },
+      "file.list_sheets": { sheets: this.sheets },
       "chart.list": { charts: [...this.saved] },
       "chart.save": { chart_id: this.saved.at(-1)?.chart_id },
       "dataset.save_as": { row_count: 1 },
@@ -371,10 +393,21 @@ export class FakeEngine {
   }
 
   private datasets(): object[] {
+    const { names, deleted } = this;
+    function exists({ dataset_id }: DatasetSummary): boolean {
+      return !deleted.has(dataset_id);
+    }
+    function named(dataset: DatasetSummary): DatasetSummary {
+      return { ...dataset, name: names.get(dataset.dataset_id) ?? dataset.name };
+    }
+    return this.allDatasets().filter(exists).map(named);
+  }
+
+  private allDatasets(): DatasetSummary[] {
     if (!this.imported) {
       return [];
     }
-    function toCopy(name: string, index: number): object {
+    function toCopy(name: string, index: number): DatasetSummary {
       return {
         dataset_id: `d${(index + 2).toString()}`,
         name,

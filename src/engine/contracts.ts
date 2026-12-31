@@ -317,7 +317,13 @@ export interface JobInfo {
   seconds: number;
 }
 
+export interface SheetInfo {
+  name: string;
+  hidden: boolean;
+}
+
 export interface Results {
+  "file.list_sheets": { sheets: SheetInfo[] };
   "dataset.import": { row_count: number; columns: ColumnInfo[] };
   "dataset.list": { datasets: DatasetSummary[] };
   "dataset.read_page": PageData;
@@ -331,8 +337,11 @@ export interface Results {
   "dataset.chart_rows": ChartRowsData;
   "dataset.save_as": { row_count: number };
   "dataset.export": { row_count: number };
+  "dataset.rename": Record<string, never>;
+  "dataset.delete": Record<string, never>;
   "chart.save": { chart_id: string };
   "chart.list": { charts: SavedChart[] };
+  "chart.rename": Record<string, never>;
   "chart.delete": Record<string, never>;
   "chart.export_image": Record<string, never>;
   "dataset.undo": { current_version: number };

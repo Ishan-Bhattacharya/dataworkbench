@@ -1,11 +1,25 @@
 import { ChartColumn, Ellipsis, Table2, type LucideIcon } from "lucide-react";
-import { useRef, useState, type MouseEvent, type ReactElement } from "react";
+import {
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactElement,
+} from "react";
 
 import { describeError } from "../engine/client";
 import type { DatasetSummary, SavedChart } from "../engine/contracts";
-import { useDeleteChart, useSavedCharts } from "../engine/queries";
+import {
+  useDeleteChart,
+  useDeleteData,
+  useRenameChart,
+  useRenameData,
+  useSavedCharts,
+} from "../engine/queries";
 import { plural } from "../format";
+import { ConfirmDelete } from "./ConfirmDelete";
 import { Menu, type Action, type Place } from "./Menu";
+import { NameField, type Rename } from "./NameField";
 import { useWorkspace } from "./store";
 
 function Item({
@@ -15,6 +29,8 @@ function Item({
   active,
   open,
   actions,
+  removal,
+  rename,
 }: {
   name: string;
   detail: string;
@@ -22,7 +38,10 @@ function Item({
   active: boolean;
   open: () => void;
   actions: Action[];
+  removal: Action[];
+  rename: Rename;
 }): ReactElement {
+  const [renaming, setRenaming] = useState(false);
   const [place, setPlace] = useState<Place | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
   function openBelow(event: MouseEvent<HTMLButtonElement>): void {
@@ -37,8 +56,19 @@ function Item({
     setPlace(null);
     opener.current?.focus();
   }
+  function startRenaming(): void {
+    setRenaming(true);
+  }
+  function stopRenaming(): void {
+    setRenaming(false);
+  }
+  function press(event: KeyboardEvent): void {
+    if (event.key === "F2") {
+      startRenaming();
+    }
+  }
   const label = `Actions for ${name}`;
-  const groups = [actions];
+  const groups = [[...actions, { label: "Rename", run: startRenaming }], removal];
   let menu: ReactElement | null = null;
   if (place !== null) {
     menu = <Menu label={label} groups={groups} place={place} close={close} />;
@@ -50,6 +80,13 @@ function Item({
     style += " hover:bg-raised";
   }
   const isOpen = place !== null;
+  if (renaming) {
+    return (
+      <li>
+        <NameField name={name} rename={rename} close={stopRenaming} />
+      </li>
+    );
+  }
   return (
     <li>
       <div className={style} onContextMenu={openHere}>
@@ -59,6 +96,7 @@ function Item({
           aria-current={active}
           title={name}
           onClick={open}
+          onKeyDown={press}
         >
           <Icon size={15} className="shrink-0 text-muted" />
           <span className="min-w-0 flex-1">
@@ -83,6 +121,9 @@ function Item({
   );
 }
 
+const LOST =
+  "Its saved plots and undo history are deleted too, and any work running on it stops. This cannot be undone. Copies you saved and the files on your computer are kept.";
+
 function DataItem({ dataset }: { dataset: DatasetSummary }): ReactElement {
   const state = useWorkspace();
   const { dataset_id: id, name, row_count } = dataset;
@@ -98,6 +139,19 @@ function DataItem({ dataset }: { dataset: DatasetSummary }): ReactElement {
     open();
     state.chooseTool("saveAs");
   }
+  const target = { datasetId: id, version: dataset.current_version };
+  const rename = useRenameData(target);
+  const { mutate } = useDeleteData(target);
+  const [asking, setAsking] = useState(false);
+  function ask(): void {
+    setAsking(true);
+  }
+  function stopAsking(): void {
+    setAsking(false);
+  }
+  function remove(): void {
+    mutate();
+  }
   function transform(): void {
     open();
     state.openRibbon("transform");
@@ -108,16 +162,28 @@ function DataItem({ dataset }: { dataset: DatasetSummary }): ReactElement {
     { label: "Save a copy", run: saveCopy },
     { label: "Transform", run: transform },
   ];
+  const removal = [{ label: "Delete…", run: ask }];
   const detail = plural(row_count, "row");
+  let question: ReactElement | null = null;
+  if (asking) {
+    question = (
+      <ConfirmDelete name={name} detail={LOST} remove={remove} close={stopAsking} />
+    );
+  }
   return (
-    <Item
-      name={name}
-      detail={detail}
-      Icon={Table2}
-      active={active}
-      open={open}
-      actions={actions}
-    />
+    <>
+      <Item
+        name={name}
+        detail={detail}
+        Icon={Table2}
+        active={active}
+        open={open}
+        actions={actions}
+        removal={removal}
+        rename={rename}
+      />
+      {question}
+    </>
   );
 }
 
@@ -129,10 +195,12 @@ function PlotItem({
   dataset: DatasetSummary;
 }): ReactElement {
   const state = useWorkspace();
-  const { mutate } = useDeleteChart({
+  const target = {
     datasetId: dataset.dataset_id,
     version: dataset.current_version,
-  });
+  };
+  const rename = useRenameChart(target, saved.chart_id);
+  const { mutate } = useDeleteChart(target);
   const active = state.kind === "plot" && state.savedChart === saved.chart_id;
   function open(): void {
     state.openChart(saved);
@@ -157,8 +225,8 @@ function PlotItem({
     { label: "Export", run: exportPlot },
     { label: "Save a copy", run: saveCopy },
     { label: "Edit", run: edit },
-    { label: "Delete", run: remove },
   ];
+  const removal = [{ label: "Delete", run: remove }];
   return (
     <Item
       name={saved.name}
@@ -167,6 +235,8 @@ function PlotItem({
       active={active}
       open={open}
       actions={actions}
+      removal={removal}
+      rename={rename}
     />
   );
 }

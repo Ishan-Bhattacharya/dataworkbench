@@ -21,6 +21,7 @@ from dataworkbench.contracts import (
 )
 
 MAX_RUNNING = 2
+RELEASE_SECONDS = 10
 STOP_SECONDS = 2
 WAITING = "Waiting"
 OPERATIONS = "dataworkbench.operations"
@@ -262,6 +263,24 @@ class Jobs:
                 )
             job.stop()
             self._changed.notify_all()
+
+    def stop_for(self, dataset_id: str) -> None:
+        """Cancel every job of a dataset and wait until they have ended."""
+        with self._changed:
+            for job in self._concerning(dataset_id):
+                job.stop()
+            self._changed.notify_all()
+            _ = self._changed.wait_for(
+                partial(self._is_free, dataset_id), RELEASE_SECONDS
+            )
+
+    def _concerning(self, dataset_id: str) -> list[Job]:
+        return [
+            job for job in self._jobs.values() if job.request.dataset_id == dataset_id
+        ]
+
+    def _is_free(self, dataset_id: str) -> bool:
+        return not self._concerning(dataset_id)
 
     def close(self) -> None:
         """Cancel every job and end every process."""

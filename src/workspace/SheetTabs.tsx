@@ -6,6 +6,7 @@ import type { DatasetSummary, SavedChart } from "../engine/contracts";
 import { useAnyPage, useSavedCharts } from "../engine/queries";
 import { sheetOf, type Sheet } from "./sheets";
 import { useWorkspace } from "./store";
+import { useFlapDrag } from "./useFlapDrag";
 
 interface Content {
   id: string;
@@ -72,7 +73,7 @@ function Flap({
     style += " border-transparent text-muted hover:text-ink";
   }
   return (
-    <div ref={place} role="presentation" className={style}>
+    <div ref={place} role="presentation" data-sheet={id} className={style}>
       <button
         type="button"
         role="tab"
@@ -102,6 +103,7 @@ export function SheetTabs({
   datasets: DatasetSummary[];
 }): ReactElement | null {
   const state = useWorkspace();
+  const drag = useFlapDrag();
   if (state.sheets.length === 0) {
     return null;
   }
@@ -125,6 +127,7 @@ export function SheetTabs({
       role="tablist"
       aria-label="Sheets"
       className="flex shrink-0 overflow-x-auto border-b border-line bg-panel pt-1"
+      {...drag}
     >
       {state.sheets.map(toFlap)}
     </div>

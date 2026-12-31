@@ -13,6 +13,7 @@ import { DatasetView } from "./workspace/DatasetView";
 import { Inspector } from "./workspace/Inspector";
 import { PlotSheet } from "./workspace/PlotSheet";
 import { Ribbon } from "./workspace/Ribbon";
+import { SheetChooser } from "./workspace/SheetChooser";
 import { SheetTabs } from "./workspace/SheetTabs";
 import { Sidebar } from "./workspace/Sidebar";
 import { useWorkspace } from "./workspace/store";
@@ -138,6 +139,7 @@ function Workspace({ datasets }: { datasets: DatasetSummary[] }): ReactElement {
       <TabRow dataset={dataset} />
       {ribbon}
       <Banners />
+      <SheetChooser />
       <Group
         orientation="vertical"
         className="min-h-0 flex-1"

@@ -22,7 +22,7 @@ import {
   type Pick,
   type RangePlace,
 } from "../workspace/sheets";
-import { fileName } from "../workspace/names";
+import { fileName, isWorkbook } from "../workspace/names";
 import { isSameWork, useWorkspace, type Workspace } from "../workspace/store";
 import { plural } from "../format";
 import { toSelection, type Selection } from "../grid/selection";
@@ -94,8 +94,13 @@ export function createQueryClient(): QueryClient {
   });
 }
 
+function idOf({ dataset_id }: DatasetSummary): string {
+  return dataset_id;
+}
+
 async function fetchDatasets(): Promise<DatasetSummary[]> {
   const { data } = await run("dataset.list", {});
+  useWorkspace.getState().restore(data.datasets.map(idOf));
   return data.datasets;
 }
 
@@ -395,6 +400,39 @@ export function useSaveChart({
   return useMutation({ mutationFn: save });
 }
 
+export function useRenameData(target: Target): UseMutationResult<void, Error, string> {
+  const refresh = useRefreshDatasets();
+  async function rename(name: string): Promise<void> {
+    await run("dataset.rename", { name }, { target });
+    await refresh();
+  }
+  return useMutation({ mutationFn: rename });
+}
+
+export function useDeleteData(target: Target): UseMutationResult<void, Error, void> {
+  const client = useQueryClient();
+  const refresh = useRefreshDatasets();
+  async function remove(): Promise<void> {
+    await run("dataset.delete", {}, { target });
+    useWorkspace.getState().forgetData(target.datasetId);
+    await refresh();
+    await client.invalidateQueries({ queryKey: [SAVED_CHARTS] });
+  }
+  return useMutation({ mutationFn: remove });
+}
+
+export function useRenameChart(
+  target: Target,
+  chartId: string,
+): UseMutationResult<void, Error, string> {
+  const client = useQueryClient();
+  async function rename(name: string): Promise<void> {
+    await run("chart.rename", { chart_id: chartId, name }, { target });
+    await client.invalidateQueries({ queryKey: [SAVED_CHARTS] });
+  }
+  return useMutation({ mutationFn: rename });
+}
+
 export function useDeleteChart(target: Target): UseMutationResult<void, Error, string> {
   const client = useQueryClient();
   async function remove(chartId: string): Promise<void> {
@@ -444,17 +482,95 @@ function openIfIdle(before: Workspace, datasetId: string | null): boolean {
   return idle;
 }
 
-export function useImport(): UseMutationResult<void, Error, string> {
+export interface Import {
+  path: string;
+  sheets: (string | null)[];
+}
+
+function importNotice(done: string[], opened: boolean, warnings: string[]): string {
+  const notes = [...warnings];
+  const [only] = done;
+  if (only !== undefined && done.length === 1 && !opened) {
+    notes.unshift(`${only} is ready. Open it from the left bar.`);
+  }
+  if (done.length > 1) {
+    notes.unshift(
+      `Imported ${plural(done.length, "sheet")}. They are in the left bar.`,
+    );
+  }
+  return notes.join(" ");
+}
+
+export function useImport(): UseMutationResult<void, Error, Import> {
   const refresh = useRefreshDatasets();
-  async function load(path: string): Promise<void> {
+  async function load({ path, sheets }: Import): Promise<void> {
     const before = useWorkspace.getState();
-    const { dataset_id } = await run("dataset.import", { path });
-    await refresh();
-    if (!openIfIdle(before, dataset_id)) {
-      before.announce(`${fileName(path)} is ready. Open it from the left bar.`);
+    const done: string[] = [];
+    const warnings: string[] = [];
+    const failures: string[] = [];
+    let opened = false;
+    async function bringIn(sheet: string | null): Promise<void> {
+      const parameters: Parameters = { path };
+      if (sheet !== null) {
+        parameters["sheet"] = sheet;
+      }
+      const found = await run("dataset.import", parameters);
+      await refresh();
+      const name = sheet ?? fileName(path);
+      if (done.length === 0) {
+        opened = openIfIdle(before, found.dataset_id);
+      }
+      done.push(name);
+      function label(warning: string): string {
+        return `${name}: ${warning}`;
+      }
+      warnings.push(...found.warnings.map(label));
+    }
+    async function attempt(sheet: string | null): Promise<boolean> {
+      try {
+        await bringIn(sheet);
+        return true;
+      } catch (error) {
+        const cancelled = error instanceof CancelledError;
+        if (!cancelled) {
+          failures.push(describeError(error));
+        }
+        return !cancelled;
+      }
+    }
+    for (const sheet of sheets) {
+      if (!(await attempt(sheet))) {
+        break;
+      }
+    }
+    const notice = importNotice(done, opened, warnings);
+    if (notice !== "") {
+      before.announce(notice);
+    }
+    if (failures.length > 0) {
+      throw new Error(failures.join(" "));
     }
   }
   return useMutation({ mutationKey: JOB_KEY, mutationFn: load });
+}
+
+export function useOpenFile(): (path: string) => Promise<void> {
+  const { mutate } = useImport();
+  return async function openFile(path) {
+    const { report, announce, askSheets } = useWorkspace.getState();
+    report(null);
+    announce(null);
+    if (!isWorkbook(path)) {
+      mutate({ path, sheets: [null] });
+      return;
+    }
+    const { data } = await run("file.list_sheets", { path });
+    if (data.sheets.length > 1) {
+      askSheets({ path, sheets: data.sheets });
+      return;
+    }
+    mutate({ path, sheets: [null] });
+  };
 }
 
 export function useSaveAs({

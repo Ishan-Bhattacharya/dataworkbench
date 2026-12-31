@@ -97,6 +97,10 @@ class Engine:
         staged = (self.root / "staging").glob("*/*")
         return [*(self.root / "datasets").iterdir(), *staged]
 
+    def names(self) -> list[str]:
+        """List the names of the datasets."""
+        return [dataset.name for dataset in self.metadata.datasets()]
+
     def close(self) -> None:
         """Close the workspace as the engine does when it stops."""
         self.metadata.close()

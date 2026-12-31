@@ -76,6 +76,7 @@ class ErrorCode(StrEnum):
     PREVIEW_NOT_FOUND = "preview_not_found"
     RESERVED_COLUMN = "reserved_column"
     ROW_NOT_FOUND = "row_not_found"
+    SHEET_NOT_FOUND = "sheet_not_found"
     STALE_VERSION = "stale_version"
     TEST_REFUSED = "test_refused"
     UNSUPPORTED_FORMAT = "unsupported_format"

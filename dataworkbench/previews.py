@@ -57,6 +57,13 @@ class PreviewStore:
             del self._open[request.dataset_id]
             return found
 
+    def forget(self, dataset_id: str) -> None:
+        """Drop the open preview of a deleted dataset."""
+        with self._lock:
+            found = self._open.pop(dataset_id, None)
+        if found is not None:
+            self.delete_file(found)
+
     def delete_file(self, preview: Preview) -> None:
         """Delete the output of a preview that was not committed."""
         self._storage.preview_path(preview.preview_id).unlink(missing_ok=True)

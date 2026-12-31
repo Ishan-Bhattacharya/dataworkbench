@@ -25,6 +25,7 @@ from dataworkbench.contracts import (
     RequestSource,
 )
 from dataworkbench.operations.read_page import PageData
+from tests.workbook import number, words, write_workbook
 
 PACKAGED = "DATAWORKBENCH_ENGINE"
 SYSTEM_VARIABLES = ("HOME", "USERPROFILE", "SYSTEMROOT", "TEMP", "TMP")
@@ -213,6 +214,17 @@ def test_a_dataset_survives_cleaning_and_a_restart(tmp_path: Path) -> None:
         assert engine.rows(dataset, 1) == original
         copied = engine.rows(copy.dataset_id, 1)
         assert copied == [row for row in original if row[0] == "a"]
+        engine.stop()
+
+
+def test_an_excel_sheet_is_read(tmp_path: Path) -> None:
+    """The packaged engine contains the Excel reader."""
+    folder = tmp_path / "data"
+    folder.mkdir()
+    rows = [[words("name"), words("count")], [words("é"), number(3)]]
+    source = write_workbook(folder / "book.xlsx", {"S": rows})
+    with running(folder) as engine:
+        assert engine.rows(engine.load(source), 1) == [["é", 3]]
         engine.stop()
 
 

@@ -1,5 +1,5 @@
 export function baseName(name: string): string {
-  return name.replace(/\.(csv|tsv|parquet)$/i, "");
+  return name.replace(/\.(csv|tsv|parquet|xlsx|xlsm)$/i, "");
 }
 
 export function fileName(path: string): string {
@@ -12,4 +12,8 @@ export function freeName(wanted: string, taken: string[]): string {
     name = `${wanted} ${number.toString()}`;
   }
   return name;
+}
+
+export function isWorkbook(path: string): boolean {
+  return /\.(xlsx|xlsm)$/i.test(path);
 }

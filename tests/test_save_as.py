@@ -31,7 +31,7 @@ DOWN: list[JsonValue] = [{"column": "*", "descending": True}]
 def table(engine: Engine, tmp_path: Path) -> str:
     """Import the example table, called table.parquet."""
     dataset = engine.load_table(tmp_path, TABLE)
-    assert names(engine) == ["table.parquet"]
+    assert engine.names() == ["table.parquet"]
     return dataset
 
 
@@ -52,11 +52,6 @@ def saved(engine: Engine, dataset: str, **parameters: JsonValue) -> str:
 def stored(engine: Engine, dataset: str) -> pl.DataFrame:
     """Load the file of the first version."""
     return pl.read_parquet(engine.storage.version_path(dataset, 1))
-
-
-def names(engine: Engine) -> list[str]:
-    """List the names of the datasets."""
-    return [dataset.name for dataset in engine.metadata.datasets()]
 
 
 def test_the_copy_has_the_rows_shown_in_their_order(engine: Engine, table: str) -> None:
@@ -133,7 +128,7 @@ def test_a_refused_copy_leaves_nothing(
     wanted: dict[str, JsonValue] = {"name": "Copy", **changes}
     assert error_code(save(engine, table, **wanted)) is code
     assert [path.name for path in engine.published()] == [table]
-    assert names(engine) == ["table.parquet"]
+    assert engine.names() == ["table.parquet"]
 
 
 def allow(name: str) -> None:
@@ -156,7 +151,7 @@ def test_files_with_one_name_can_still_be_imported(
 ) -> None:
     """Only a name that the user types has to be new."""
     assert engine.load_id(tmp_path / "table.parquet") != table
-    assert names(engine) == ["table.parquet"] * 2
+    assert engine.names() == ["table.parquet"] * 2
     taken = save(engine, table, name="table.parquet")
     assert error_code(taken) is ErrorCode.DATASET_NAME_TAKEN
 

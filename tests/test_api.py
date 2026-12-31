@@ -58,11 +58,15 @@ def test_operations_are_discoverable(client: TestClient) -> None:
     effects = {item["operation_id"]: item["effect"] for item in body}
     assert effects == {
         "dataset.import": "create",
+        "file.list_sheets": "list",
         "dataset.list": "list",
         "dataset.read_page": "read",
         "dataset.profile_column": "read",
         "dataset.describe_cell": "read",
         "dataset.describe_range": "read",
+        "dataset.rename": "write",
+        "dataset.delete": "write",
+        "chart.rename": "write",
         "dataset.summarise": "read",
         "dataset.run_test": "read",
         "dataset.correlate": "read",
@@ -83,7 +87,7 @@ def test_operations_are_discoverable(client: TestClient) -> None:
         "job.list": "list",
         "job.cancel": "control",
     }
-    assert body[2]["parameter_schema"]["properties"]["limit"]["maximum"] == 1000
+    assert body[3]["parameter_schema"]["properties"]["limit"]["maximum"] == 1000
 
 
 def test_a_file_can_be_imported_and_read(
