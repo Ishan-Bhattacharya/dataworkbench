@@ -1,6 +1,7 @@
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
 import type {
+  CellData,
   ChangeData,
   ChartData,
   CorrelationData,
@@ -9,6 +10,7 @@ import type {
   OperationId,
   Parameters,
   ProfileData,
+  RangeData,
   SavedChart,
   SummaryData,
 } from "./contracts";
@@ -58,6 +60,40 @@ export const PROFILE: ProfileData = {
   text: null,
   span_seconds: null,
   true_count: null,
+};
+
+export const CELL: CellData = {
+  column: PROFILE.column,
+  state: "value",
+  value: 1250,
+  matching_rows: 8,
+  count: 7,
+  equal: 1,
+  below: 6,
+  above: 0,
+  percentile: 92.857,
+  number: {
+    from_mean: 837.1,
+    from_median: 930,
+    deviations: 2.93,
+    low: -437.5,
+    high: 1062.5,
+    outlier: "high",
+  },
+  moment: null,
+  text: null,
+  blank_in_row: null,
+  columns_in_row: null,
+};
+
+export const RANGE: RangeData = {
+  rows: 3,
+  cells: 6,
+  filled: 5,
+  blank: 1,
+  nan: 0,
+  numbers: { count: 3, sum: 1500, mean: 500, minimum: 250, maximum: 800 },
+  dates: null,
 };
 
 const SUMMARY: SummaryData = {
@@ -149,6 +185,7 @@ export class FakeEngine {
   readonly copies: string[] = [];
   version = 1;
   chart = CHART;
+  cell = CELL;
   correlation = CORRELATION;
   finding = FINDING;
   readonly notes = new Map<OperationId, string[]>();
@@ -294,6 +331,8 @@ export class FakeEngine {
         hidden_rows: 1,
         mask: "Aw==",
       },
+      "dataset.describe_cell": this.cell,
+      "dataset.describe_range": RANGE,
       "dataset.summarise": SUMMARY,
       "dataset.run_test": {
         question: call.parameters["question"],

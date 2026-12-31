@@ -12,7 +12,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
 import type { Point } from "./chart/marks";
-import { FakeEngine } from "./engine/fake";
+import { CELL, FakeEngine, type SentCall } from "./engine/fake";
 import {
   createQueryClient,
   useFirstPage,
@@ -920,7 +920,7 @@ test("the ribbon says that it needs data", explainsEmptyRibbon);
 const LAYOUT: Record<string, Record<string, string[]>> = {
   Data: {
     View: ["Filter", "Sort"],
-    Describe: ["Column", "Dataset"],
+    Describe: ["Cell", "Column", "Dataset"],
     Compare: ["Correlation", "Tests"],
     Keep: ["Save as data"],
   },
@@ -1518,3 +1518,65 @@ async function offersDividers(): Promise<void> {
   expect(screen.queryByRole("separator", { name: "Resize bottom panel" })).toBeNull();
 }
 test("the bars and the bottom panel each have a divider to drag", offersDividers);
+
+async function describesCells(): Promise<void> {
+  await openOrders();
+  const { getState } = useWorkspace;
+  await press("Cell");
+  await screen.findByText("Select a cell to see its statistics.");
+  getState().selectCell({ column: "price", row: 0, range: null });
+  expect((await screen.findByLabelText("Value")).textContent).toBe("1250");
+  screen.getByText("Row 1 · Int64");
+  const [call] = engine.sent("dataset.describe_cell");
+  expect(call?.parameters).toEqual({ column: "price", row_id: 0, filters: [] });
+  getState().selectCell({ column: "price", row: 5, range: null });
+  await screen.findByText("Select a cell to see its statistics.");
+}
+test("the Cell tool describes the selected cell", describesCells);
+
+async function followsTheSelection(): Promise<void> {
+  await openOrders();
+  const { getState } = useWorkspace;
+  const cell = { column: "price", row: 0, range: null };
+  getState().selectCell(cell);
+  expect(getState()).toMatchObject({ tool: "cell", column: "price", cell });
+  getState().selectColumn("region");
+  expect(getState()).toMatchObject({ tool: "column", column: "region", cell: null });
+  await press("Filter");
+  getState().selectCell(cell);
+  expect(getState()).toMatchObject({ tool: "filter", cell });
+}
+test("a cell opens its statistics unless another tool is in use", followsTheSelection);
+
+async function listsSimilarText(): Promise<void> {
+  const similar = [{ value: "east ", count: 3 }];
+  const text = { length: 4, stray_spaces: false, similar, similar_values: 1 };
+  engine.cell = { ...CELL, value: "East", number: null, text };
+  await openOrders();
+  useWorkspace.getState().selectCell({ column: "region", row: 0, range: null });
+  await screen.findByText('"east "');
+}
+test("similar text is quoted so that its spaces show", listsSimilarText);
+
+function parametersOf({ parameters }: SentCall): object {
+  return parameters;
+}
+
+async function describesRanges(): Promise<void> {
+  await openOrders();
+  const { selectCell, setSort } = useWorkspace.getState();
+  const sort = [{ column: "price", descending: true }];
+  setSort(sort);
+  const columns = ["price", "region"];
+  const range = { columns, row: 1, rows: 2 };
+  const place = { column: "price", row: 1, range };
+  selectCell(place);
+  selectCell({ ...place, range: { ...range, rows: 3 } });
+  await screen.findByText("Rows 2 to 4 · 2 columns");
+  screen.getByText("price to region");
+  screen.getByText("1,500");
+  expect(engine.sent("dataset.describe_range").map(parametersOf)).toEqual([
+    { columns, offset: 1, limit: 3, filters: [], sort },
+  ]);
+}
+test("a range is described once the selection settles", describesRanges);

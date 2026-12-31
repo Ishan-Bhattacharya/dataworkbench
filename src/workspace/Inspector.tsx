@@ -9,6 +9,7 @@ import { useAnyPage, type Shown, type View } from "../engine/queries";
 import { named, SelectField, type Choice } from "../fields";
 import { FilterForm } from "../grid/FilterBar";
 import { TestSettings } from "../inference/TestPanel";
+import { CellProfile } from "../inspector/CellProfile";
 import { ChangePanel } from "../inspector/ChangePanel";
 import { ColumnProfile } from "../inspector/ColumnProfile";
 import { DatasetProfile } from "../inspector/DatasetProfile";
@@ -84,7 +85,7 @@ function Settings({
   tool,
   shown,
 }: {
-  tool: Exclude<Tool, "column" | "dataset" | "saveAs">;
+  tool: Exclude<Tool, "cell" | "column" | "dataset" | "saveAs">;
   shown: Shown;
 }): ReactElement {
   const { view, columns } = shown;
@@ -138,6 +139,9 @@ export function Inspector({ dataset }: { dataset: DatasetSummary }): ReactElemen
   const { tool } = useWorkspace();
   const view = useView(dataset);
   const { data, error, refetch } = useAnyPage(view);
+  if (tool === "cell") {
+    return <CellProfile view={view} />;
+  }
   if (tool === "column") {
     return <Column view={view} />;
   }

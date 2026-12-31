@@ -1,5 +1,4 @@
 import {
-  CompactSelection,
   DataEditor,
   type GridCell,
   type GridColumn,
@@ -27,22 +26,14 @@ import { useWorkspace } from "../workspace/store";
 import { blocksFor, toCell, toColumns } from "./cells";
 import { toGridTheme } from "./gridTheme";
 import { nextScroll, ROW_HEIGHT } from "./scroll";
-import { isSelected } from "./selection";
+import { gridSelection, isSelected, NOTHING, rangeOf } from "./selection";
 import { SelectedRows } from "./SelectedRows";
 
 const SETTLE_MS = 50;
-const NOTHING: GridSelection = {
-  columns: CompactSelection.empty(),
-  rows: CompactSelection.empty(),
-};
-
-function pickedColumn(selection: GridSelection): number | undefined {
-  return selection.columns.first() ?? selection.current?.cell[0];
-}
 
 export function DataGrid({ view }: { view: View }): ReactElement {
   const { base, blank, highlight: highlighted } = toGridTheme(usePalette());
-  const { selectColumn, pick, sheet, grid } = useWorkspace();
+  const { selectColumn, selectCell, cell, pick, sheet, grid } = useWorkspace();
   let current = pick;
   if (pick?.drawn.target.version !== view.target.version) {
     current = null;
@@ -159,12 +150,22 @@ export function DataGrid({ view }: { view: View }): ReactElement {
     setWidths(next);
     place.current = { ...place.current, widths: next };
   }
+  const shown = gridSelection(cell, columns, matching) ?? selection;
   function select(next: GridSelection): void {
     setSelection(next);
-    const picked = columns[pickedColumn(next) ?? -1];
-    if (picked !== undefined) {
-      selectColumn(picked.name);
+    const header = columns[next.columns.first() ?? -1];
+    if (header !== undefined) {
+      selectColumn(header.name);
+      return;
     }
+    const { current: place } = next;
+    const [at = -1, row = 0] = place?.cell ?? [];
+    const column = columns[at]?.name;
+    if (place === undefined || column === undefined) {
+      selectCell(null);
+      return;
+    }
+    selectCell({ column, row, range: rangeOf(place.range, columns) });
   }
 
   return (
@@ -182,8 +183,8 @@ export function DataGrid({ view }: { view: View }): ReactElement {
           rowMarkers="number"
           rowSelect="none"
           columnSelect="single"
-          rangeSelect="cell"
-          gridSelection={selection}
+          rangeSelect="rect"
+          gridSelection={shown}
           onGridSelectionChange={select}
           onVisibleRegionChanged={scrolled}
           onColumnResize={resized}

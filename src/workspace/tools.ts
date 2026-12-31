@@ -14,6 +14,7 @@ import {
   Rows3,
   Save,
   Sheet,
+  SquareDot,
   Sun,
   ArrowUpDown,
   Type,
@@ -59,6 +60,7 @@ export const RIBBONS: Record<Exclude<RibbonTab, "settings">, ToolGroup[]> = {
     {
       name: "Describe",
       tools: [
+        { tool: "cell", label: "Cell", Icon: SquareDot },
         { tool: "column", label: "Column", Icon: Columns3 },
         { tool: "dataset", label: "Dataset", Icon: Sheet },
       ],

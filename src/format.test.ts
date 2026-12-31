@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { formatSpan, pValue } from "./format";
+import { formatSpan, pValue, withShare } from "./format";
 
 test.each([
   [604800, "7 days"],
@@ -23,3 +23,10 @@ function neverShowsZeroChance(): void {
   ]);
 }
 test("a p-value is never shown as zero", neverShowsZeroChance);
+
+function keepsRareVisible(): void {
+  expect(withShare(1, 20_000)).toBe("1 (< 0.1%)");
+  expect(withShare(1, 1000)).toBe("1 (0.1%)");
+  expect(withShare(0, 1000)).toBe("0");
+}
+test("a rare value is never shown as 0%", keepsRareVisible);

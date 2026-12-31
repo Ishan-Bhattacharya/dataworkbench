@@ -6,6 +6,7 @@ import { plural, statistic, typeName } from "../format";
 import { Notes, Unfinished } from "../Outcome";
 import { statisticsOf } from "./statistics";
 import { StatisticList } from "./StatisticList";
+import { ValueList } from "./ValueList";
 
 function Histogram({ bins }: { bins: Bin[] }): ReactElement | null {
   const [first] = bins;
@@ -38,29 +39,12 @@ function Histogram({ bins }: { bins: Bin[] }): ReactElement | null {
   );
 }
 
-function toTopValue({ value, count }: ValueCount): ReactElement {
-  const text = statistic(value);
-  return (
-    <li key={text} className="flex justify-between gap-4 py-1">
-      <span className="truncate" title={text}>
-        {text}
-      </span>
-      <span className="text-muted tabular-nums">{count.toLocaleString("en-US")}</span>
-    </li>
-  );
-}
-
 function TopValues({ values }: { values: ValueCount[] }): ReactElement | null {
   const [first] = values;
   if (first === undefined || first.count === 1) {
     return null;
   }
-  return (
-    <section>
-      <h3 className="heading">Most common</h3>
-      <ol>{values.map(toTopValue)}</ol>
-    </section>
-  );
+  return <ValueList title="Most common" values={values} />;
 }
 
 export function ColumnProfile({

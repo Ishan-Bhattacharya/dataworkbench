@@ -15,6 +15,7 @@ export type Result = "chart" | "correlation" | "tests";
 export type Tool =
   | "filter"
   | "sort"
+  | "cell"
   | "column"
   | "dataset"
   | "saveAs"
@@ -36,6 +37,18 @@ export interface Pick {
   kept: boolean;
 }
 
+export interface RangePlace {
+  columns: string[];
+  row: number;
+  rows: number;
+}
+
+export interface CellPlace {
+  column: string;
+  row: number;
+  range: RangePlace | null;
+}
+
 export type Draft = Record<string, string>;
 
 export interface GridPlace {
@@ -49,6 +62,7 @@ export interface Sheet {
   kind: "data" | "plot";
   datasetId: string | null;
   column: string | null;
+  cell: CellPlace | null;
   filters: Filter[];
   sort: SortKey[];
   bottomOpen: boolean;
@@ -73,6 +87,7 @@ export const BLANK: Sheet = {
   kind: "data",
   datasetId: null,
   column: null,
+  cell: null,
   filters: [],
   sort: [],
   bottomOpen: true,
@@ -95,9 +110,9 @@ export function dataSheetId(datasetId: string): string {
 
 function contentOf(state: Sheet): Sheet {
   const { kind, datasetId, column, filters, sort, bottomOpen, tool } = state;
-  const { draft, result, method, test, chart, savedChart, pick, grid } = state;
+  const { cell, draft, result, method, test, chart, savedChart, pick, grid } = state;
   const view = { kind, datasetId, column, filters, sort, bottomOpen, tool };
-  return { ...view, draft, result, method, test, chart, savedChart, pick, grid };
+  return { ...view, cell, draft, result, method, test, chart, savedChart, pick, grid };
 }
 
 export function sheetOf(state: Sheets, id: string): Sheet | undefined {

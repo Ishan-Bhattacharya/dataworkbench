@@ -8,9 +8,9 @@ import { formatSpan, plural, statistic, withShare } from "../format";
 
 type Row = [string, string];
 
-const MISSING = "Not available";
+export const MISSING = "Not available";
 
-function known(value: Json): string {
+export function known(value: Json): string {
   if (value === null) {
     return MISSING;
   }

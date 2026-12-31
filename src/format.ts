@@ -96,12 +96,18 @@ export function formatSpan(seconds: number): string {
   return `${plural(days, "day")} ${clock(rest)}`;
 }
 
+const SMALLEST_SHARE = 0.1;
+
 export function withShare(count: number, total: number): string {
   const shown = count.toLocaleString("en-US");
   if (count === 0) {
     return shown;
   }
-  return `${shown} (${((100 * count) / total).toFixed(1)}%)`;
+  const share = (100 * count) / total;
+  if (share < SMALLEST_SHARE) {
+    return `${shown} (< ${SMALLEST_SHARE.toString()}%)`;
+  }
+  return `${shown} (${share.toFixed(1)}%)`;
 }
 
 const SMALLEST_CHANCE = 0.0001;

@@ -9,6 +9,7 @@ from pydantic import Field, JsonValue
 from dataworkbench.contracts import ColumnInfo, Contract, EffectType
 from dataworkbench.json_values import to_json
 from dataworkbench.registry import ExecutionContext, OperationDefinition, Outcome
+from dataworkbench.storage import ROW_ID
 from dataworkbench.view import Filter, cells, matching
 
 BINS = 20
@@ -207,14 +208,23 @@ def quartile_range(low: float | None, high: float | None) -> float | None:
     return finite(high - low)
 
 
-def count_outliers(numbers: pl.Series) -> int | None:
-    """Count values far outside the quartiles, if the quartiles are finite."""
+def normal_range(numbers: pl.Series) -> tuple[float, float] | None:
+    """Return the limits beyond which a value is an outlier, if they are finite."""
     low, high = percentile(numbers, 0.25), percentile(numbers, 0.75)
     distance = quartile_range(low, high)
     if low is None or high is None or distance is None:
         return None
     margin = OUTLIER_RANGES * distance
-    return int(((numbers < low - margin) | (numbers > high + margin)).sum())
+    return low - margin, high + margin
+
+
+def count_outliers(numbers: pl.Series) -> int | None:
+    """Count values far outside the quartiles, if the quartiles are finite."""
+    limits = normal_range(numbers)
+    if limits is None:
+        return None
+    low, high = limits
+    return int(((numbers < low) | (numbers > high)).sum())
 
 
 def summarise(values: pl.Series) -> NumericSummary:
@@ -336,8 +346,10 @@ def profile(column: ColumnInfo, cell_values: pl.Series) -> ProfileData:
     return counts.model_copy(update=details)
 
 
-def profile_column(context: ExecutionContext, parameters: ProfileParameters) -> Outcome:
-    """Load the matching cells of one column and describe them."""
+def load_cells(
+    context: ExecutionContext, parameters: ProfileParameters
+) -> tuple[ColumnInfo, pl.DataFrame]:
+    """Load the matching cells of one column with their row identifiers."""
     version = context.require_target()
     column = version.select([parameters.column])[0]
     _ = version.select([rule.column for rule in parameters.filters])
@@ -345,13 +357,19 @@ def profile_column(context: ExecutionContext, parameters: ProfileParameters) -> 
     source = pl.scan_parquet(path)
     dtype = source.collect_schema()[column.name]
     chosen = matching(source, parameters.filters).select(
-        cells(column.name, dtype).alias(VALUE)
+        ROW_ID, cells(column.name, dtype).alias(VALUE)
     )
-    cell_values = chosen.collect().get_column(VALUE)
+    return column, chosen.collect()
+
+
+def profile_column(context: ExecutionContext, parameters: ProfileParameters) -> Outcome:
+    """Load the matching cells of one column and describe them."""
+    column, chosen = load_cells(context, parameters)
+    cell_values = chosen.get_column(VALUE)
     data = profile(column, cell_values)
     return Outcome(
         data.model_dump(mode="json"),
-        version.dataset_id,
+        context.require_target().dataset_id,
         warnings=shape_warnings(cell_values),
     )
 

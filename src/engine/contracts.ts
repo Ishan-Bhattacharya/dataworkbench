@@ -74,6 +74,64 @@ export interface ProfileData {
   true_count: number | null;
 }
 
+export interface NumberPlace {
+  from_mean: number | null;
+  from_median: number | null;
+  deviations: number | null;
+  low: number | null;
+  high: number | null;
+  outlier: "low" | "high" | "no" | null;
+}
+
+export interface MomentPlace {
+  weekday: number;
+  from_median_seconds: number;
+  previous: Json;
+  previous_seconds: number | null;
+  next: Json;
+  next_seconds: number | null;
+}
+
+export interface TextDetails {
+  length: number;
+  stray_spaces: boolean;
+  similar: ValueCount[];
+  similar_values: number;
+}
+
+export interface CellData {
+  column: ColumnInfo;
+  state: "value" | "blank" | "nan";
+  value: Json;
+  matching_rows: number;
+  count: number;
+  equal: number | null;
+  below: number | null;
+  above: number | null;
+  percentile: number | null;
+  number: NumberPlace | null;
+  moment: MomentPlace | null;
+  text: TextDetails | null;
+  blank_in_row: number | null;
+  columns_in_row: number | null;
+}
+
+export interface RangeData {
+  rows: number;
+  cells: number;
+  filled: number;
+  blank: number;
+  nan: number;
+  numbers: {
+    count: number;
+    sum: Json;
+    mean: number | null;
+    minimum: Json;
+    maximum: Json;
+  } | null;
+  dates: { count: number; earliest: Json; latest: Json } | null;
+}
+
 export interface ColumnSummary {
   column: ColumnInfo;
   null_count: number;
@@ -264,6 +322,8 @@ export interface Results {
   "dataset.list": { datasets: DatasetSummary[] };
   "dataset.read_page": PageData;
   "dataset.profile_column": ProfileData;
+  "dataset.describe_cell": CellData;
+  "dataset.describe_range": RangeData;
   "dataset.summarise": SummaryData;
   "dataset.correlate": CorrelationData;
   "dataset.run_test": TestData;

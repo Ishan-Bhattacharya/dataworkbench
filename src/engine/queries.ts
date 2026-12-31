@@ -16,13 +16,19 @@ import {
 import { pinned } from "../chart/choices";
 import type { ChartImage } from "../chart/image";
 import type { Destination } from "../saveFile";
-import { sheetOf, type DrawnChart, type Pick } from "../workspace/sheets";
+import {
+  sheetOf,
+  type DrawnChart,
+  type Pick,
+  type RangePlace,
+} from "../workspace/sheets";
 import { fileName } from "../workspace/names";
 import { isSameWork, useWorkspace, type Workspace } from "../workspace/store";
 import { plural } from "../format";
 import { toSelection, type Selection } from "../grid/selection";
 import { CancelledError, describeError, run, type Success } from "./client";
 import type {
+  CellData,
   ChartSpec,
   ColumnInfo,
   CorrelationData,
@@ -35,6 +41,7 @@ import type {
   Parameters,
   ProfileData,
   Question,
+  RangeData,
   Results,
   SavedChart,
   SortKey,
@@ -158,6 +165,44 @@ export function useProfile(
     queryFn,
     staleTime: Infinity,
   });
+}
+
+function useAnswer<Id extends OperationId>(
+  operationId: Id,
+  parameters: Parameters,
+  target: Target,
+): UseQueryResult<Noted<Results[Id]>> {
+  async function fetchAnswer(): Promise<Noted<Results[Id]>> {
+    const { data, warnings } = await run(operationId, parameters, { target });
+    return { data, notes: warnings };
+  }
+  return useQuery({
+    queryKey: [operationId, target, parameters],
+    queryFn: fetchAnswer,
+    staleTime: Infinity,
+    gcTime: PAGE_LIFETIME,
+  });
+}
+
+export function usePageAt(view: View, row: number): UseQueryResult<PageData> {
+  return useQuery(pageOptions(view, Math.floor(row / BLOCK_ROWS)));
+}
+
+export function useCell(
+  { target, filters }: View,
+  column: string,
+  rowId: number,
+): UseQueryResult<Noted<CellData>> {
+  const parameters = { column, row_id: rowId, filters };
+  return useAnswer("dataset.describe_cell", parameters, target);
+}
+
+export function useRange(
+  { target, filters, sort }: View,
+  { columns, row: offset, rows: limit }: RangePlace,
+): UseQueryResult<Noted<RangeData>> {
+  const parameters = { columns, offset, limit, filters, sort };
+  return useAnswer("dataset.describe_range", parameters, target);
 }
 
 const STOP_INTERVAL = 100;

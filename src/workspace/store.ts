@@ -28,6 +28,7 @@ import {
   savedPlotSheet,
   sheetOf,
   showSheet,
+  type CellPlace,
   type Draft,
   type Pick,
   type Result,
@@ -44,6 +45,7 @@ const RESULTS: Partial<Record<Tool, Result>> = {
   correlation: "correlation",
   tests: "tests",
 };
+const DESCRIBING: Tool[] = ["cell", "column", "dataset"];
 const CLEANING: Tool[] = ["fill", "duplicates", "type"];
 const PLOT_TOOLS: Tool[] = ["filter", "column", "dataset", "chart", "savePlot"];
 
@@ -61,6 +63,7 @@ export interface Workspace extends Sheets {
   finish: (id: string, tool: Tool, next: Tool) => void;
   setDraft: (draft: Draft) => void;
   selectColumn: (column: string) => void;
+  selectCell: (cell: CellPlace | null) => void;
   setFilters: (filters: Filter[]) => void;
   setSort: (sort: SortKey[]) => void;
   openRibbon: (ribbon: RibbonTab) => void;
@@ -256,10 +259,23 @@ function build(set: StoreApi<Workspace>["setState"]): Workspace {
     },
     selectColumn(column) {
       function follow({ tool }: Workspace): Update {
-        if (tool === "dataset") {
-          return { column, tool: "column" };
+        if (DESCRIBING.includes(tool)) {
+          return { column, cell: null, tool: "column" };
         }
-        return { column };
+        return { column, cell: null };
+      }
+      set(follow);
+    },
+    selectCell(cell) {
+      function follow({ tool }: Workspace): Update {
+        if (cell === null) {
+          return { cell };
+        }
+        const { column } = cell;
+        if (DESCRIBING.includes(tool)) {
+          return { column, cell, tool: "cell" };
+        }
+        return { column, cell };
       }
       set(follow);
     },

@@ -104,6 +104,21 @@ An operation that fails still returns HTTP 200, with `status` set to `failed` an
 
 Statistics leave out blank and `NaN` cells. The histogram also leaves out infinity. A statistic that is undefined is missing, and a warning explains why.
 
+### Describe a cell
+
+`dataset.describe_cell` takes a `column`, a `row_id` from a page and the same optional `filters`. It compares the cell with the filled cells of the matching rows:
+
+- For every type except lists and structs: how many cells hold the same value (`equal`, including this one).
+- For numbers, dates and times: how many values are lower and higher, and the percentile, which is the share of lower values plus half of the equal ones.
+- For numbers: the distance from the mean and the median, the same in standard deviations, and whether it is an outlier by the rule of the column profile.
+- For dates: the weekday, the distance from the median, and the previous and next date.
+- For text: the length, stray spaces, and values that differ only in case or spaces.
+- For a blank cell: how many cells of the column and of the row are blank.
+
+### Describe a range of cells
+
+`dataset.describe_range` takes `columns`, `offset`, `limit` and optional `filters` and `sort`, so the block is the one a page would show. It counts the filled, blank and `NaN` cells. Number columns give a count, sum, average, minimum and maximum; whole and fixed-point numbers are added exactly. Date columns of one type give the earliest and latest.
+
 ### Summarise a dataset
 
 `dataset.summarise` takes optional `filters` and runs as a background job. It reports the matching rows, the duplicate rows (only the extra copies), the blank cells and, for each column, the blank cells, distinct values and a `flag`: `blank`, `constant` or `unique`.
