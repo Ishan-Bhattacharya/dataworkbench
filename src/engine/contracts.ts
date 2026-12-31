@@ -340,6 +340,7 @@ export interface Results {
   "clean.fill_blanks": ChangeData;
   "clean.remove_duplicates": ChangeData;
   "clean.change_type": ChangeData;
+  "clean.edit_cell": ChangeData;
   "job.list": { jobs: JobInfo[] };
   "job.cancel": Record<string, never>;
 }
@@ -350,6 +351,7 @@ export type CleaningId = Extract<OperationId, `clean.${string}`>;
 export interface OperationResult<Data> {
   dataset_id: string | null;
   preview_id: string | null;
+  output_version: number | null;
   warnings: string[];
   data: Data | null;
   error: { code: string; message: string } | null;

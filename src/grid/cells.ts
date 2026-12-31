@@ -27,24 +27,28 @@ export function toCell(
   if (value === undefined) {
     return { kind: GridCellKind.Loading, allowOverlay: false };
   }
+  const kind = kindOf(dtype);
   if (value === null) {
     return {
       kind: GridCellKind.Text,
       data: "",
       displayData: "NULL",
-      allowOverlay: false,
+      allowOverlay: kind !== "other",
       themeOverride: blank,
     };
   }
   const text = cellText(value);
-  const cell = {
+  const shown = {
     kind: GridCellKind.Text,
     data: text,
     displayData: text,
     allowOverlay: true,
-    readonly: true,
   } as const;
-  if (kindOf(dtype) === "number") {
+  let cell: GridCell = shown;
+  if (kind === "other") {
+    cell = { ...shown, readonly: true };
+  }
+  if (kind === "number") {
     return { ...cell, contentAlign: "right" };
   }
   return cell;

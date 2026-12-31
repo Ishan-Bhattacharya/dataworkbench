@@ -88,3 +88,23 @@ function buildsFilters(): void {
   expect(toFilter(ok, "is_null", "x")).toEqual({ column: "ok", operator: "is_null" });
 }
 test("filters carry the value type the engine expects", buildsFilters);
+
+function opensEditableTypes(): void {
+  for (const dtype of ["String", "Int64", "Boolean", "Date"]) {
+    for (const value of ["1", null]) {
+      const cell = toCell(value, dtype, BLANK);
+      expect(cell).toMatchObject({ allowOverlay: true });
+      expect(cell).not.toHaveProperty("readonly");
+    }
+  }
+}
+test("cells of editable types open for typing", opensEditableTypes);
+
+function keepsOtherTypesReadOnly(): void {
+  for (const dtype of ["List(Int64)", "Binary", "Duration(time_unit='us')"]) {
+    expect(toCell([1], dtype, BLANK)).toMatchObject({ readonly: true });
+    expect(toCell(null, dtype, BLANK)).toMatchObject({ allowOverlay: false });
+  }
+  expect(toCell(undefined, "Int64", BLANK)).toMatchObject({ allowOverlay: false });
+}
+test("other types and loading cells cannot be edited", keepsOtherTypesReadOnly);
