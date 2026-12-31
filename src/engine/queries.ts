@@ -54,6 +54,7 @@ export const BLOCK_ROWS = 200;
 const PAGE_LIFETIME = 60_000;
 const POLL_INTERVAL = 500;
 export const JOB_KEY = ["job"];
+export const EDIT_CELL = "clean.edit_cell";
 
 export interface View {
   target: Target;
@@ -515,8 +516,9 @@ export function useCancel(): UseMutationResult<void, Error, JobInfo> {
 }
 
 async function cancelJobs(datasetId: string, operations: string): Promise<void> {
-  function concerns(job: JobInfo): boolean {
-    return job.dataset_id === datasetId && job.operation_id.startsWith(operations);
+  function concerns({ dataset_id, operation_id }: JobInfo): boolean {
+    const asked = dataset_id === datasetId && operation_id.startsWith(operations);
+    return asked && operation_id !== EDIT_CELL;
   }
   const jobs = await fetchJobs();
   await Promise.allSettled(jobs.filter(concerns).map(cancelJob));

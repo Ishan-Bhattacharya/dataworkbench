@@ -293,7 +293,11 @@ export class FakeEngine {
     if (call.executionMode === "preview") {
       return { preview_id: "p1", warnings: ["Careful."] };
     }
-    if (call.executionMode === "commit" || call.operationId === "dataset.redo") {
+    if (call.executionMode === "commit") {
+      this.version += 1;
+      return { output_version: this.version };
+    }
+    if (call.operationId === "dataset.redo") {
       this.version += 1;
     }
     if (call.operationId === "dataset.undo") {

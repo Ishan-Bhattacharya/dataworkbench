@@ -14,18 +14,29 @@ import { App } from "./App";
 import type { Point } from "./chart/marks";
 import { CELL, FakeEngine, type SentCall } from "./engine/fake";
 import {
+  cancelPreviews,
   createQueryClient,
   useFirstPage,
   useSelection,
   type View,
 } from "./engine/queries";
+import { useEdit } from "./grid/useEdit";
 import { useTheme } from "./theme";
 import { EMPTY, useWorkspace } from "./workspace/store";
 
-function GridStub({ view }: { view: View }): string {
+function GridStub({ view }: { view: View }): ReactElement {
   useFirstPage(view);
   useSelection(view, useWorkspace().pick);
-  return "grid";
+  const { save } = useEdit(view);
+  function editRegion(): void {
+    save({ rowId: 0, column: "region", value: "West" }, [0]);
+  }
+  return (
+    <>
+      <p>grid</p>
+      <button onClick={editRegion}>Edit region</button>
+    </>
+  );
 }
 
 function stubGrid(): object {
@@ -1580,3 +1591,82 @@ async function describesRanges(): Promise<void> {
   ]);
 }
 test("a range is described once the selection settles", describesRanges);
+
+function editModes(): (string | undefined)[] {
+  function modeOf({ executionMode }: SentCall): string {
+    return executionMode;
+  }
+  return engine.sent("clean.edit_cell").map(modeOf);
+}
+
+async function editRegion(): Promise<void> {
+  await openOrders();
+  await press("Edit region");
+}
+
+async function holdEdit(): Promise<void> {
+  engine.held.add("clean.edit_cell");
+  await editRegion();
+  function sent(): void {
+    expect(editModes()).toEqual(["preview"]);
+  }
+  await waitFor(sent);
+}
+
+async function savesAnEdit(): Promise<void> {
+  await editRegion();
+  function readNewVersion(): void {
+    expect(engine.sent("dataset.read_page").at(-1)?.inputVersion).toBe(2);
+  }
+  await waitFor(readNewVersion);
+  expect(editModes()).toEqual(["preview", "commit"]);
+  const [, commit] = engine.sent("clean.edit_cell");
+  expect(commit?.previewId).toBe("p1");
+  expect(commit?.parameters).toEqual({
+    column: "region",
+    row_id: 0,
+    value: "West",
+  });
+}
+test("saves an edit without asking", savesAnEdit);
+
+async function explainsARefusedEdit(): Promise<void> {
+  engine.failures.set("clean.edit_cell", "That does not fit.");
+  await editRegion();
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("That does not fit.");
+  expect(editModes()).toEqual(["preview"]);
+  expect(engine.version).toBe(1);
+}
+test("shows why an edit was refused", explainsARefusedEdit);
+
+async function startsOneEditAtATime(): Promise<void> {
+  await holdEdit();
+  await press("Edit region");
+  engine.finishAll();
+  function committed(): void {
+    expect(engine.version).toBe(2);
+  }
+  await waitFor(committed);
+  expect(editModes()).toEqual(["preview", "commit"]);
+}
+test("starts one edit at a time", startsOneEditAtATime);
+
+async function finishesAfterClosing(): Promise<void> {
+  await holdEdit();
+  await press("Close orders.csv");
+  expect(screen.queryByText("grid")).toBeNull();
+  engine.finishAll();
+  function committed(): void {
+    expect(editModes()).toEqual(["preview", "commit"]);
+  }
+  await waitFor(committed);
+}
+test("finishes an edit after its sheet closes", finishesAfterClosing);
+
+async function sparesAnEdit(): Promise<void> {
+  await holdEdit();
+  await cancelPreviews("d1");
+  expect(engine.sent("job.cancel")).toEqual([]);
+}
+test("cancelling cleaning previews spares an edit", sparesAnEdit);
